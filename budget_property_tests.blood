@@ -1,0 +1,404 @@
+/// Zero-allocation `@budget(max_heap_allocs: 0)` proofs, `std.Tape` property
+/// tests, fast-path/slow-path equivalence properties, and zero-trap fuzz suites
+/// for `email_address`.
+namespace email_address
+
+// ---------------------------------------------------------------------------
+// 1. `@budget(max_heap_allocs: 0)` Zero-Allocation Proofs
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_parse_bytes_valid_and_errors() -> u64 fails { EmailError } {
+    let p1: EmailParts = parse_bytes("alice.smith+tag@sub.example.com")?
+    let p2: EmailParts = parse_bytes("\"john..doe\"@example.org")?
+    let p3: EmailParts = parse_bytes("\"Joe.\\\\Blow\"@example.com")?
+    let p4: EmailParts = parse_bytes("Jane Doe <jane@example.com>")?
+    let p5: EmailParts = parse_bytes("jsmith@[192.168.2.1]")?
+    let p6: EmailParts = parse_bytes("jsmith@[IPv6:2001:db8::1]")?
+    let p7: EmailParts = parse_bytes("jsmith@[::fffF:127.0.0.1]")?
+    let p8: EmailParts = parse_bytes("коля@пример.рф")?
+    let p9: EmailParts = parse_bytes("用户@例子.广告")?
+    let p10: EmailParts = parse_bytes_with_options("simon@localhost", Options.default())?
+
+    // Error paths must also allocate zero heap bytes
+    let err_sum: u64 = 0u64
+    if (try parse_bytes("")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("a..b@example.com")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("@example.com")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("user@")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("user@.com")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("user@[127.0.0.256]")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("<simon@example.com>")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes("Name <a@b.com")) is .Err(e) { err_sum += e.code() + 1u64 }
+    if (try parse_bytes_with_options("simon@localhost", Options.default().with_required_tld())) is .Err(e) {
+        err_sum += e.code() + 1u64
+    }
+    if (try parse_bytes_with_options("u@[127.0.0.1]", Options.default().without_domain_literal())) is .Err(e) {
+        err_sum += e.code() + 1u64
+    }
+    if (try parse_bytes_with_options("Name <a@b.com>", Options.default().without_display_text())) is .Err(e) {
+        err_sum += e.code() + 1u64
+    }
+
+    assert p1.local_len() == 15u64 && p1.domain_len() == 15u64
+    assert p2.local_len() == 11u64 && p2.domain_len() == 11u64
+    assert p3.local_len() == 12u64
+    assert p4.has_display && p4.display_len() == 8u64 && p4.local_len() == 4u64
+    assert p5.domain_len() == 13u64
+    assert p6.domain_len() == 18u64
+    assert p7.domain_len() == 18u64
+    assert p8.local_len() == 8u64
+    assert p9.local_len() == 6u64
+    assert p10.domain_len() == 9u64
+    err_sum + p1.local_len() + p4.display_len()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_validators() -> u64 {
+    let ok_count: u64 = 0u64
+    if is_valid_bytes("simple@example.com") { ok_count += 1u64 }
+    if is_valid_bytes_with_options("simple@example.com", Options.default().with_required_tld()) { ok_count += 1u64 }
+    if !is_valid_bytes_with_options("simon@localhost", Options.default().with_required_tld()) { ok_count += 1u64 }
+    if is_valid_local_part_bytes("user.name+tag") { ok_count += 1u64 }
+    if is_valid_local_part_bytes("\"quoted@part\"") { ok_count += 1u64 }
+    if !is_valid_local_part_bytes("bad..dots") { ok_count += 1u64 }
+    if is_valid_domain_bytes("sub.example.com") { ok_count += 1u64 }
+    if is_valid_domain_bytes("[2001:db8::1]") { ok_count += 1u64 }
+    if !is_valid_domain_bytes("bad_domain.com") { ok_count += 1u64 }
+    if !is_valid_domain_bytes("[999.0.0.1]") { ok_count += 1u64 }
+    ok_count
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_format_uri_into() -> u64 fails { FormatError } {
+    let dst: [u8; 128] = [0u8; 128]
+    let n1: u64 = format_uri_bytes_into("name@example.org", mut dst)?
+    assert std.bytes.eq(dst[0u64..n1], "mailto:name@example.org")
+    let n2: u64 = format_uri_bytes_into("a+b!c@[IPv6:2001:db8::1]", mut dst)?
+    assert std.bytes.eq(dst[0u64..n2], "mailto:a%2Bb%21c@%5BIPv6%3A2001%3Adb8%3A%3A1%5D")
+    let tiny: [u8; 8] = [0u8; 8]
+    assert (try format_uri_bytes_into("name@example.org", mut tiny)).is_err()
+    n1 + n2
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_range_parse_and_slices() -> u64 fails { EmailError } {
+    let packed: [u8] = "alice@a.com|bob+1@b.org|Jane <j@c.net>"
+    let p1: EmailParts = parse_bytes_range_with_options(packed, 0u64, 11u64, Options.default())?
+    let p2: EmailParts = parse_bytes_range_with_options(packed, 12u64, 23u64, Options.default())?
+    let p3: EmailParts = parse_bytes_range_with_options(packed, 24u64, 38u64, Options.default())?
+    assert std.bytes.eq(p1.local_bytes(packed[0u64..11u64]), "alice")
+    assert std.bytes.eq(p2.domain_bytes(packed[12u64..23u64]), "b.org")
+    assert std.bytes.eq(p3.display_bytes(packed[24u64..38u64]), "Jane")
+    p1.email_len() + p2.email_len() + p3.email_len()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_email_eq_ord_hash(a: EmailAddress, b: EmailAddress, c: EmailAddress) -> u64 {
+    assert a == b
+    assert a != c
+    assert std.Ord.cmp(a, b) == Ordering.Equal
+    assert std.Ord.cmp(c, a) == Ordering.Less
+    let ha: u64 = std.Hash.hash(a)
+    let hb: u64 = std.Hash.hash(b)
+    assert ha == hb
+    a.local_part().len() + a.domain().len()
+}
+
+test "budget_zero_alloc_parse_bytes" {
+    assert proof_zero_alloc_parse_bytes_valid_and_errors()? > 50u64
+}
+
+test "budget_zero_alloc_validators" {
+    assert proof_zero_alloc_validators() == 10u64
+}
+
+test "budget_zero_alloc_format_uri_into" {
+    assert proof_zero_alloc_format_uri_into()? == 70u64
+}
+
+test "budget_zero_alloc_range_parse_and_slices" {
+    assert proof_zero_alloc_range_parse_and_slices()? == 29u64
+}
+
+test "budget_zero_alloc_email_eq_ord_hash" {
+    let a: EmailAddress = EmailAddress.parse("user@Example.COM")?
+    let b: EmailAddress = EmailAddress.parse("user@example.com")?
+    let c: EmailAddress = EmailAddress.parse("User@example.com")?
+    assert proof_zero_alloc_email_eq_ord_hash(a, b, c) == 15u64
+}
+
+// ---------------------------------------------------------------------------
+// 2. `std.Tape` Property Tests (Roundtrips, Options Monotonicity, Fast==Slow)
+// ---------------------------------------------------------------------------
+
+priv const ALNUM_ALPHA: [u8; 36] = [
+    0x61u8, 0x62u8, 0x63u8, 0x64u8, 0x65u8, 0x66u8, 0x67u8, 0x68u8, 0x69u8, 0x6Au8,
+    0x6Bu8, 0x6Cu8, 0x6Du8, 0x6Eu8, 0x6Fu8, 0x70u8, 0x71u8, 0x72u8, 0x73u8, 0x74u8,
+    0x75u8, 0x76u8, 0x77u8, 0x78u8, 0x79u8, 0x7Au8, 0x30u8, 0x31u8, 0x32u8, 0x33u8,
+    0x34u8, 0x35u8, 0x36u8, 0x37u8, 0x38u8, 0x39u8,
+]
+
+priv const ATEXT_EXTRA: [u8; 19] = [
+    0x21u8, 0x23u8, 0x24u8, 0x25u8, 0x26u8, 0x27u8, 0x2Au8, 0x2Bu8, 0x2Du8, 0x2Fu8,
+    0x3Du8, 0x3Fu8, 0x5Eu8, 0x5Fu8, 0x60u8, 0x7Bu8, 0x7Cu8, 0x7Du8, 0x7Eu8,
+]
+
+priv fn gen_valid_dot_atom(mut t: std.Tape, mut out: std.bytes.Bytes) {
+    let segs: u64 = 1u64 + t.pick(3u64)
+    let s: u64 = 0u64
+    let written: u64 = 0u64
+    while s < segs && written < 55u64 {
+        if s > 0u64 {
+            out.push_byte(0x2Eu8)
+            written += 1u64
+        }
+        let seg_len: u64 = 1u64 + t.pick(8u64)
+        let j: u64 = 0u64
+        while j < seg_len && written < 60u64 {
+            if t.pick(4u64) == 0u64 {
+                out.push_byte(ATEXT_EXTRA[t.pick(19u64)])
+            } else {
+                let b: u8 = ALNUM_ALPHA[t.pick(36u64)]
+                let upper: u8 = if t.pick(4u64) == 0u64 && b >= 0x61u8 && b <= 0x7Au8 { b - 0x20u8 } else { b }
+                out.push_byte(upper)
+            }
+            written += 1u64
+            j += 1u64
+        }
+        s += 1u64
+    }
+}
+
+priv fn gen_valid_domain(mut t: std.Tape, mut out: std.bytes.Bytes) -> u64 {
+    let labels: u64 = 1u64 + t.pick(4u64)
+    let l: u64 = 0u64
+    while l < labels {
+        if l > 0u64 {
+            out.push_byte(0x2Eu8)
+        }
+        let llen: u64 = 1u64 + t.pick(12u64)
+        let j: u64 = 0u64
+        while j < llen {
+            if j > 0u64 && j + 1u64 < llen && t.pick(6u64) == 0u64 {
+                out.push_byte(0x2Du8) // '-'
+            } else {
+                let b: u8 = ALNUM_ALPHA[t.pick(36u64)]
+                let upper: u8 = if t.pick(4u64) == 0u64 && b >= 0x61u8 && b <= 0x7Au8 { b - 0x20u8 } else { b }
+                out.push_byte(upper)
+            }
+            j += 1u64
+        }
+        l += 1u64
+    }
+    labels
+}
+
+test "property_generated_ascii_emails_roundtrip_and_case_eq" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    gen_valid_dot_atom(mut t, mut buf)
+    let local_len: u64 = buf.len()
+    buf.push_byte(0x40u8)
+    let labels: u64 = gen_valid_domain(mut t, mut buf)
+    let dom_len: u64 = buf.len() - local_len - 1u64
+
+    let s: str = buf.to_str()?
+    let p: EmailParts = parse_bytes(s)?
+    assert !p.has_display
+    assert p.local_len() == local_len
+    assert p.domain_len() == dom_len
+    assert parse_bytes_slow(s, Options.default())? == p
+
+    // minimum_sub_domains exact threshold
+    assert is_valid_bytes_with_options(s, Options.default().with_minimum_sub_domains(labels))
+    assert (try parse_bytes_with_options(s, Options.default().with_minimum_sub_domains(labels + 1u64))) == .Err(.DomainTooFew)
+
+    // Case-insensitive domain equality & hash invariant
+    let e1: EmailAddress = EmailAddress.parse(s)?
+    let flipped: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    flipped.push_bytes(p.local_bytes(s))
+    flipped.push_byte(0x40u8)
+    let dom_b: [u8] = p.domain_bytes(s)
+    let k: u64 = 0u64
+    while k < dom_b.len() {
+        let ch: u8 = dom_b[k]
+        let fc: u8 = if ch >= 0x61u8 && ch <= 0x7Au8 { ch - 0x20u8 } else if ch >= 0x41u8 && ch <= 0x5Au8 { ch + 0x20u8 } else { ch }
+        flipped.push_byte(fc)
+        k += 1u64
+    }
+    let e2: EmailAddress = EmailAddress.parse(flipped.to_str()?)?
+    assert e1 == e2
+    assert std.Ord.cmp(e1, e2) == Ordering.Equal
+    assert std.Hash.hash(e1) == std.Hash.hash(e2)
+
+    // Display wrapping roundtrip
+    let wrapped: str = e1.to_display("Test User")
+    let e3: EmailAddress = EmailAddress.parse(wrapped)?
+    assert e3.display_part() == "Test User"
+    assert e3.email() == e1.as_str()
+    assert (try EmailAddress.parse_with_options(wrapped, Options.default().without_display_text())).is_err()
+}
+
+test "property_ipv4_literals_valid_and_invalid_bounds" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let o0: u64 = t.pick(256u64)
+    let o1: u64 = t.pick(256u64)
+    let o2: u64 = t.pick(256u64)
+    let o3: u64 = t.pick(256u64)
+    let addr: str = "u@[$o0.$o1.$o2.$o3]"
+    let p: EmailParts = parse_bytes(addr)?
+    assert p.local_str(addr) == "u"
+    assert is_valid_bytes_with_options(addr, Options.default().with_minimum_sub_domains(3u64))
+    assert (try parse_bytes_with_options(addr, Options.default().without_domain_literal())) == .Err(.UnsupportedDomainLiteral)
+
+    // Out-of-range octet >= 256 must always fail with InvalidIPAddress
+    let bad_oct: u64 = 256u64 + t.pick(700u64)
+    let bad_addr: str = "u@[$o0.$o1.$o2.$bad_oct]"
+    assert (try parse_bytes(bad_addr)) == .Err(.InvalidIPAddress)
+}
+
+test "property_uri_format_into_matches_to_uri" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    gen_valid_dot_atom(mut t, mut buf)
+    buf.push_byte(0x40u8)
+    let _ = gen_valid_domain(mut t, mut buf)
+    let s: str = buf.to_str()?
+    let e: EmailAddress = EmailAddress.parse(s)?
+    let uri: str = e.to_uri()
+    assert uri.starts_with("mailto:")
+    let dst: [u8; 512] = [0u8; 512]
+    let written: u64 = e.format_uri_into(mut dst)?
+    assert written == uri.len()
+    assert std.bytes.eq(dst[0u64..written], uri)
+}
+
+test "property_options_monotonicity_and_fast_slow_agreement" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    let mode: u64 = t.pick(4u64)
+    if mode == 0u64 {
+        buf.push_str("User <")
+        gen_valid_dot_atom(mut t, mut buf)
+        buf.push_byte(0x40u8)
+        let _ = gen_valid_domain(mut t, mut buf)
+        buf.push_byte(0x3Eu8)
+    } else if mode == 1u64 {
+        gen_valid_dot_atom(mut t, mut buf)
+        buf.push_byte(0x40u8)
+        let _ = gen_valid_domain(mut t, mut buf)
+    } else if mode == 2u64 {
+        buf.push_str("\"a b\"@[127.0.0.1]")
+    } else {
+        gen_valid_dot_atom(mut t, mut buf)
+        buf.push_byte(0x40u8)
+        buf.push_str("localhost")
+    }
+    let sl: [u8] = buf.view_of()
+    let o_def: Options = Options.default()
+    let o_tld: Options = o_def.with_required_tld()
+    let o_nodisp: Options = o_def.without_display_text()
+    let o_nolit: Options = o_def.without_domain_literal()
+    let o_long: Options = o_def.with_long_local_parts()
+
+    // Fast path and slow path must ALWAYS agree (both Ok value and Err variant)!
+    assert (try parse_bytes_with_options(sl, o_def)) == (try parse_bytes_slow(sl, o_def))
+    assert (try parse_bytes_with_options(sl, o_tld)) == (try parse_bytes_slow(sl, o_tld))
+    assert (try parse_bytes_with_options(sl, o_nodisp)) == (try parse_bytes_slow(sl, o_nodisp))
+    assert (try parse_bytes_with_options(sl, o_nolit)) == (try parse_bytes_slow(sl, o_nolit))
+    assert (try parse_bytes_with_options(sl, o_long)) == (try parse_bytes_slow(sl, o_long))
+
+    // Stricter options can never accept what default rejects; looser never rejects what default accepts.
+    let ok_def: bool = is_valid_bytes_with_options(sl, o_def)
+    if is_valid_bytes_with_options(sl, o_tld) { assert ok_def }
+    if is_valid_bytes_with_options(sl, o_nodisp) { assert ok_def }
+    if is_valid_bytes_with_options(sl, o_nolit) { assert ok_def }
+    if ok_def { assert is_valid_bytes_with_options(sl, o_long) }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Zero-Trap Fuzz Tests (Arbitrary Raw Bytes & Mutated Valid Emails)
+// ---------------------------------------------------------------------------
+
+test "fuzz_arbitrary_bytes_zero_traps_and_fast_slow_parity" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let len: u64 = t.pick(96u64)
+    let raw: Vec<u8> = Vec.with_capacity(len)
+    let alphabet: [u8; 32] = [
+        0x61u8, 0x62u8, 0x30u8, 0x39u8, 0x2Eu8, 0x2Du8, 0x5Fu8, 0x40u8,
+        0x22u8, 0x5Cu8, 0x20u8, 0x09u8, 0x0Au8, 0x3Cu8, 0x3Eu8, 0x5Bu8,
+        0x5Du8, 0x3Au8, 0x2Bu8, 0x21u8, 0x49u8, 0x50u8, 0x76u8, 0x36u8,
+        0x66u8, 0x46u8, 0x00u8, 0x7Fu8, 0xC3u8, 0xA9u8, 0xEDu8, 0xFFu8,
+    ]
+    let i: u64 = 0u64
+    while i < len {
+        let b: u8 = if t.pick(4u64) == 0u64 {
+            t.pick(256u64).to_u8()
+        } else {
+            alphabet[t.pick(32u64)]
+        }
+        raw.push(b)
+        i += 1u64
+    }
+    let sl: [u8] = raw.view_of()
+    let o_def: Options = Options.default()
+    let o_strict: Options = o_def.with_required_tld().without_display_text().without_domain_literal()
+
+    let r_fast: Result<EmailParts, EmailError> = try parse_bytes_with_options(sl, o_def)
+    let r_slow: Result<EmailParts, EmailError> = try parse_bytes_slow(sl, o_def)
+    assert r_fast == r_slow
+
+    let rs_fast: Result<EmailParts, EmailError> = try parse_bytes_with_options(sl, o_strict)
+    let rs_slow: Result<EmailParts, EmailError> = try parse_bytes_slow(sl, o_strict)
+    assert rs_fast == rs_slow
+
+    let _ = is_valid_local_part_bytes(sl)
+    let _ = is_valid_domain_bytes(sl)
+
+    if r_fast is .Ok(parts) {
+        assert parts.local_start < parts.local_end
+        assert parts.local_end < parts.domain_start
+        assert parts.domain_start < parts.domain_end
+        assert parts.domain_end <= len
+        assert sl[parts.local_end] == 0x40u8
+        let uri_buf: [u8; 384] = [0u8; 384]
+        let written: u64 = format_uri_bytes_into(sl, mut uri_buf)?
+        assert written >= 7u64 + len
+    }
+}
+
+test "fuzz_mutated_valid_emails_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let seeds: [str; 8] = [
+        "alice.smith+tag@sub.example.com",
+        "\"john..doe\"@example.org",
+        "\"Joe.\\\\Blow\"@example.com",
+        "Jane Doe <jane@example.com>",
+        "jsmith@[192.168.2.1]",
+        "jsmith@[IPv6:2001:db8::1]",
+        "коля@пример.рф",
+        "test@domain.with.idn.tld.उदाहरण.परीक्षा",
+    ]
+    let base: [u8] = seeds[t.pick(8u64)]
+    let buf: Vec<u8> = Vec.with_capacity(base.len())
+    let i: u64 = 0u64
+    while i < base.len() {
+        buf.push(base[i])
+        i += 1u64
+    }
+    // Mutate 1..=3 random positions and truncate randomly
+    let flips: u64 = 1u64 + t.pick(3u64)
+    let f: u64 = 0u64
+    while f < flips && !buf.is_empty() {
+        let pos: u64 = t.pick(buf.len())
+        buf[pos] = t.pick(256u64).to_u8()
+        f += 1u64
+    }
+    let cut: u64 = t.pick(buf.len() + 1u64)
+    let sl: [u8] = buf.view_of()[0u64..cut]
+    let r1: Result<EmailParts, EmailError> = try parse_bytes(sl)
+    let r2: Result<EmailParts, EmailError> = try parse_bytes_slow(sl, Options.default())
+    assert r1 == r2
+    let _ = is_valid_bytes_with_options(sl, Options.default().with_required_tld())
+}

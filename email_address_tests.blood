@@ -1,0 +1,769 @@
+/// Comprehensive unit and upstream parity test suite for `email_address`.
+///
+/// Ports 100% of `tests/core_tests.rs`, `tests/validator_tests.rs`, and doctests
+/// from `email_address 0.3.1`, plus exhaustive IPv4/IPv6 literal, quoted-string,
+/// display-name, RFC 6531 UTF-8, error-precedence, `Eq`/`Ord`/`Hash`/`Show`,
+/// `mailto:` URI encoding, and invalid raw UTF-8 byte-sequence tests.
+namespace email_address
+
+// ---------------------------------------------------------------------------
+// Test Helpers
+// ---------------------------------------------------------------------------
+
+priv fn assert_ok(addr: str) {
+    assert is_valid(addr)
+    assert EmailAddress.is_valid(addr)
+    let r: Result<EmailParts, EmailError> = try parse_bytes(addr)
+    assert r.is_ok()
+    let e: Result<EmailAddress, EmailError> = try EmailAddress.parse(addr)
+    assert e.is_ok()
+}
+
+priv fn assert_ok_opts(addr: str, opts: Options) {
+    assert is_valid_with_options(addr, opts)
+    assert EmailAddress.is_valid_with_options(addr, opts)
+    let r: Result<EmailParts, EmailError> = try parse_bytes_with_options(addr, opts)
+    assert r.is_ok()
+    let e: Result<EmailAddress, EmailError> = try EmailAddress.parse_with_options(addr, opts)
+    assert e.is_ok()
+}
+
+priv fn assert_err(addr: str, expected: EmailError) {
+    let r: Result<EmailParts, EmailError> = try parse_bytes(addr)
+    assert r == .Err(expected)
+    let e: Result<EmailAddress, EmailError> = try EmailAddress.parse(addr)
+    assert e.is_err()
+    assert !is_valid(addr)
+}
+
+priv fn assert_err_opts(addr: str, opts: Options, expected: EmailError) {
+    let r: Result<EmailParts, EmailError> = try parse_bytes_with_options(addr, opts)
+    assert r == .Err(expected)
+    assert !is_valid_with_options(addr, opts)
+}
+
+priv fn repeat_byte_str(ch: u8, count: u64) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        b.push_byte(ch)
+        i += 1u64
+    }
+    b.to_str() ?? ""
+}
+
+// ---------------------------------------------------------------------------
+// 1. Upstream `core_tests.rs` — Valid Wikipedia & RFC Examples (01..26)
+// ---------------------------------------------------------------------------
+
+test "upstream_wikipedia_valid_simple_and_dots" {
+    assert_ok("simple@example.com")
+    assert_ok("very.common@example.com")
+    assert_ok("x@example.com")
+    assert_ok("example@s.example")
+}
+
+test "upstream_wikipedia_valid_plus_and_hyphens" {
+    assert_ok("disposable.style.email.with+symbol@example.com")
+    assert_ok("other.email-with-hyphen@example.com")
+    assert_ok("fully-qualified-domain@example.com")
+    assert_ok("user.name+tag+sorting@example.com")
+    assert_ok("example-indeed@strange-example.com")
+}
+
+test "upstream_wikipedia_valid_dotless_domain" {
+    assert_ok("admin@mailserver1")
+}
+
+test "upstream_wikipedia_valid_quoted_space_and_double_dot" {
+    assert_ok("\" \"@example.org")
+    assert_ok("\"john..doe\"@example.org")
+}
+
+test "upstream_wikipedia_valid_atext_symbols" {
+    assert_ok("mailhost!username@example.org")
+    assert_ok("user%example.com@example.org")
+    assert_ok("user+mailbox/department=shipping@example.com")
+    assert_ok("!#$$%&'*+-/=?^_`.{|}~@example.com")
+}
+
+test "upstream_wikipedia_valid_quoted_at_and_backslash" {
+    assert_ok("\"Abc@def\"@example.com")
+    assert_ok("\"Joe.\\\\Blow\"@example.com")
+}
+
+test "upstream_wikipedia_valid_ip_domain_literals" {
+    assert_ok("jsmith@[192.168.2.1]")
+    assert_ok("jsmith@[IPv6:2001:db8::1]")
+}
+
+test "upstream_wikipedia_valid_unicode_chinese_hindi" {
+    assert_ok("用户@例子.广告")
+    assert_ok("अजय@डाटा.भारत")
+}
+
+test "upstream_wikipedia_valid_unicode_ukrainian_greek" {
+    assert_ok("квіточка@пошта.укр")
+    assert_ok("θσερ@εχαμπλε.ψομ")
+}
+
+test "upstream_wikipedia_valid_unicode_german_russian" {
+    assert_ok("Dörte@Sörensen.example.com")
+    assert_ok("коля@пример.рф")
+}
+
+test "upstream_good_example_01_minimum_sub_domains" {
+    assert_ok_opts("foo@example.com", Options.default().with_minimum_sub_domains(2u64))
+}
+
+test "upstream_good_example_02_ipv4_and_ipv6_literals" {
+    let lit_opts: Options = Options.default().with_domain_literal()
+    assert_ok_opts("email@[127.0.0.1]", lit_opts)
+    assert_ok_opts("email@[192.168.2.1]", lit_opts)
+    assert_ok_opts("email@[2001:db8::1]", lit_opts)
+    assert_ok_opts("email@[2001:dB8:0:0:0:0:0:1]", lit_opts)
+    assert_ok_opts("email@[::fffF:127.0.0.1]", lit_opts)
+    assert_ok_opts("email@[IPv6:2001:db8::1]", lit_opts)
+    assert_ok_opts("email@[ipv6:::1]", lit_opts)
+}
+
+// ---------------------------------------------------------------------------
+// 2. Upstream `core_tests.rs` — Formatting (`as_str`, `Show`, `to_display`, `to_uri`)
+// ---------------------------------------------------------------------------
+
+test "upstream_to_strings_unicode" {
+    let e: EmailAddress = EmailAddress.parse("коля@пример.рф")?
+    assert e.as_str() == "коля@пример.рф"
+    assert "$e" == "коля@пример.рф"
+    assert e.local_part() == "коля"
+    assert e.domain() == "пример.рф"
+    assert e.display_part() == ""
+    assert e.display_name().is_none()
+}
+
+test "upstream_to_display_and_to_uri_unicode" {
+    let e: EmailAddress = EmailAddress.parse("коля@пример.рф")?
+    assert e.to_display("коля") == "коля <коля@пример.рф>"
+    assert e.to_uri() == "mailto:коля@пример.рф"
+    assert e.to_display_string() == "коля@пример.рф"
+}
+
+test "upstream_lib_doctest_formatting" {
+    let e: EmailAddress = EmailAddress.parse("johnstonsk@gmail.com")?
+    assert "$e" == "johnstonsk@gmail.com"
+    assert e.as_str() == "johnstonsk@gmail.com"
+    assert e.to_uri() == "mailto:johnstonsk@gmail.com"
+    assert e.to_display("Simon Johnston") == "Simon Johnston <johnstonsk@gmail.com>"
+    assert e.local_part() == "johnstonsk"
+    assert e.domain() == "gmail.com"
+    assert e.email() == "johnstonsk@gmail.com"
+}
+
+// ---------------------------------------------------------------------------
+// 3. Upstream `core_tests.rs` — Bad Wikipedia & Core Examples
+// ---------------------------------------------------------------------------
+
+test "upstream_wikipedia_bad_missing_at_and_multiple_at" {
+    assert_err("Abc.example.com", .MissingSeparator)
+    assert_err("A@b@c@example.com", .InvalidCharacter)
+}
+
+test "upstream_wikipedia_bad_specials_and_unquoted_quotes" {
+    assert_err("a\"b(c)d,e:f;g<h>i[j\\k]l@example.com", .InvalidCharacter)
+    assert_err("just\"not\"right@example.com", .InvalidCharacter)
+    assert_err("this is\"not\\allowed@example.com", .InvalidCharacter)
+    assert_err("this\\ still\"not\\allowed@example.com", .InvalidCharacter)
+}
+
+test "upstream_wikipedia_bad_local_part_over_64" {
+    assert_err(
+        "1234567890123456789012345678901234567890123456789012345678901234+x@example.com",
+        .LocalPartTooLong,
+    )
+}
+
+test "upstream_bad_subdomain_over_63" {
+    assert_err(
+        "foo@example.v1234567890123456789012345678901234567890123456789012345678901234v.com",
+        .SubDomainTooLong,
+    )
+}
+
+test "upstream_bad_empty_local_quotes_and_domain" {
+    assert_err("@example.com", .LocalPartEmpty)
+    assert_err("\"\"@example.com", .LocalPartEmpty)
+    assert_err("\"@example.com", .LocalPartEmpty)
+    assert_err("simon@", .DomainEmpty)
+}
+
+test "upstream_bad_domain_leading_and_trailing_hyphens" {
+    assert_err("example@invalid-.com", .InvalidCharacter)
+    assert_err("example@-invalid.com", .InvalidCharacter)
+    assert_err("example@invalid.com-", .InvalidCharacter)
+    assert_err("example@inv-.alid-.com", .InvalidCharacter)
+    assert_err("example@inv-.-alid.com", .InvalidCharacter)
+}
+
+test "upstream_bad_domain_bare_hyphen_and_empty_subdomain" {
+    assert_err("example@-.com", .InvalidCharacter)
+    assert_err("example@-", .InvalidCharacter)
+    assert_err("example@-abc", .InvalidCharacter)
+    assert_err("example@abc-", .InvalidCharacter)
+    assert_err("example@.com", .SubDomainEmpty)
+}
+
+test "upstream_bad_minimum_sub_domains_too_few" {
+    assert_err_opts("foo@localhost", Options.default().with_minimum_sub_domains(2u64), .DomainTooFew)
+    assert_err_opts("foo@a.b.c.d.e.f.g.h.i", Options.default().with_minimum_sub_domains(10u64), .DomainTooFew)
+}
+
+test "upstream_bad_unsupported_domain_literals" {
+    let no_lit: Options = Options.default().without_domain_literal()
+    assert_err_opts("email@[127.0.0.256]", no_lit, .UnsupportedDomainLiteral)
+    assert_err_opts("email@[2001:db8::12345]", no_lit, .UnsupportedDomainLiteral)
+    assert_err_opts("email@[2001:db8:0:0:0:0:1]", no_lit, .UnsupportedDomainLiteral)
+    assert_err_opts("email@[::ffff:127.0.0.256]", no_lit, .UnsupportedDomainLiteral)
+    assert_err_opts("email@[127.0.0.1]", no_lit, .UnsupportedDomainLiteral)
+}
+
+test "upstream_bad_invalid_ip_literals" {
+    let lit: Options = Options.default().with_domain_literal()
+    assert_err_opts("email@[127.0.0.256]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[2001:db8::12345]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[2001:db8:0:0:0:0:1]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[::ffff:127.0.0.256]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[2001:dg8::1]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[2001:dG8:0:0:0:0:0:1]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[::fTzF:127.0.0.1]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[IPv6:127.0.0.1]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[example.com]", lit, .InvalidIPAddress)
+    assert_err_opts("email@[]", lit, .InvalidIPAddress)
+}
+
+test "upstream_bad_disallowed_domain_label_chars" {
+    assert_err("foo@exam_ple.com", .InvalidCharacter)
+    assert_err("foo@exa!mple.com", .InvalidCharacter)
+    assert_err("foo@exa#mple.com", .InvalidCharacter)
+    assert_err("foo@example.c$$m", .InvalidCharacter)
+    assert_err("foo@exa+mple.com", .InvalidCharacter)
+    assert_err("foo@ex'ample.com", .InvalidCharacter)
+}
+
+// ---------------------------------------------------------------------------
+// 4. Upstream `core_tests.rs` — Display Names, Regressions & Options
+// ---------------------------------------------------------------------------
+
+test "upstream_display_name_trimmed" {
+    let e: EmailAddress = EmailAddress.parse("  Simons Email    <simon@example.com> ")?
+    assert e.display_part() == "Simons Email"
+    assert e.display_name() == .Some("Simons Email")
+    assert e.email() == "simon@example.com"
+    assert e.local_part() == "simon"
+    assert e.domain() == "example.com"
+    assert e.to_display_string() == "Simons Email <simon@example.com>"
+}
+
+test "upstream_display_name_standard" {
+    let e: EmailAddress = EmailAddress.parse("Simons Email <simon@example.com>")?
+    assert e.display_part() == "Simons Email"
+    assert e.email() == "simon@example.com"
+    assert e.local_part() == "simon"
+    assert e.domain() == "example.com"
+}
+
+test "upstream_display_name_missing_and_disabled" {
+    assert_err("<simon@example.com>", .MissingDisplayName)
+    assert_err_opts("<simon@example.com>", Options.default().without_display_text(), .InvalidCharacter)
+    assert_err_opts("Simons Email <simon@example.com>", Options.default().without_display_text(), .UnsupportedDisplayName)
+    assert_err_opts("Simon <simon@example.com>", Options.default().without_display_text(), .UnsupportedDisplayName)
+}
+
+test "upstream_missing_tld_regression_issue_23" {
+    assert_ok_opts("simon@localhost", Options.default())
+    assert_ok_opts("simon@localhost", Options.default().with_no_minimum_sub_domains())
+    assert_err_opts("simon@localhost", Options.default().with_required_tld(), .DomainTooFew)
+}
+
+test "upstream_eq_case_sensitive_local_issue_11" {
+    let base: EmailAddress = EmailAddress.new_unchecked("simon@example.com")
+    assert base == EmailAddress.new_unchecked("simon@example.com")
+    assert base != EmailAddress.new_unchecked("Simon@example.com")
+    assert base != EmailAddress.new_unchecked("simoN@example.com")
+}
+
+test "upstream_eq_case_insensitive_domain_issue_11" {
+    let base: EmailAddress = EmailAddress.new_unchecked("simon@example.com")
+    assert base == EmailAddress.new_unchecked("simon@Example.com")
+    assert base == EmailAddress.new_unchecked("simon@example.COM")
+    assert base == EmailAddress.new_unchecked("simon@EXAMPLE.COM")
+}
+
+test "upstream_allow_long_local_parts_pr_44" {
+    let long_email: str = "reply+2a907e&3uofr1&&99cd5c22c2ca5b23655799316a8d8eb2dd83c3c487612cb9b9a00bf13f13afe2@mg1.substack.com"
+    assert_err_opts(long_email, Options.default(), .LocalPartTooLong)
+    let parsed: EmailAddress = EmailAddress.parse_with_options(long_email, Options.default().with_long_local_parts())?
+    assert parsed.local_part() == "reply+2a907e&3uofr1&&99cd5c22c2ca5b23655799316a8d8eb2dd83c3c487612cb9b9a00bf13f13afe2"
+    assert parsed.domain() == "mg1.substack.com"
+}
+
+test "upstream_quoted_local_part_with_display_like_text_pr_53" {
+    let e: EmailAddress = EmailAddress.parse("\"User <user@example.com>\"@example.com")?
+    assert e.display_part() == ""
+    assert e.display_name().is_none()
+    assert e.local_part() == "\"User <user@example.com>\""
+    assert e.domain() == "example.com"
+    assert e.email() == "\"User <user@example.com>\"@example.com"
+}
+
+// ---------------------------------------------------------------------------
+// 5. Upstream `validator_tests.rs` — 100% Parity
+// ---------------------------------------------------------------------------
+
+test "upstream_validator_valid_addresses_ascii_and_literals" {
+    assert_ok("email@here.com")
+    assert_ok("weirder-email@here.and.there.com")
+    assert_ok("!def!xyz%abc@example.com")
+    assert_ok("email@[127.0.0.1]")
+    assert_ok("email@[2001:dB8::1]")
+    assert_ok("email@[2001:dB8:0:0:0:0:0:1]")
+    assert_ok("email@[::fffF:127.0.0.1]")
+    assert_ok("example@valid-----hyphens.com")
+    assert_ok("example@valid-with-hyphens.com")
+    assert_ok("abc@bar")
+    assert_ok("email@127.0.0.1")
+}
+
+test "upstream_validator_valid_idn_and_63_char_labels" {
+    let label63: str = repeat_byte_str(0x61u8, 63u64)
+    assert_ok("test@domain.with.idn.tld.उदाहरण.परीक्षा")
+    assert_ok("a@atm.$label63")
+    assert_ok("a@$label63.atm")
+    assert_ok("a@$label63.bbbbbbbbbb.atm")
+}
+
+test "upstream_validator_invalid_addresses" {
+    assert_err("", .MissingSeparator)
+    assert_err("abc", .MissingSeparator)
+    assert_err("abc@", .DomainEmpty)
+    assert_err("a @x.cz", .InvalidCharacter)
+    assert_err("abc@.com", .SubDomainEmpty)
+    assert_err("something@@somewhere.com", .InvalidCharacter)
+    assert_err("example@invalid-.com", .InvalidCharacter)
+    assert_err("example@-invalid.com", .InvalidCharacter)
+    assert_err("example@invalid.com-", .InvalidCharacter)
+    assert_err("example@inv-.alid-.com", .InvalidCharacter)
+    assert_err("example@inv-.-alid.com", .InvalidCharacter)
+    assert_err("test@example.com\n\n<script src=\"x.js\">", .InvalidCharacter)
+    assert_err("trailingdot@shouldfail.com.", .SubDomainEmpty)
+    assert_err("John.Doe@exam_ple.com", .InvalidCharacter)
+}
+
+test "upstream_validator_invalid_newlines" {
+    assert_err("a@b.com\n", .InvalidCharacter)
+    assert_err("a\n@b.com", .InvalidCharacter)
+    assert_err("\"test@test\"\n@example.com", .InvalidCharacter)
+    assert_err("a@[127.0.0.1]\n", .InvalidCharacter)
+}
+
+test "upstream_validator_invalid_lengths" {
+    let label64: str = repeat_byte_str(0x61u8, 64u64)
+    let local65: str = repeat_byte_str(0x61u8, 65u64)
+    let domain252: str = repeat_byte_str(0x61u8, 252u64)
+    assert_err("a@atm.$label64", .SubDomainTooLong)
+    assert_err("$local65@mail.com", .LocalPartTooLong)
+    assert_err("a@$domain252.com", .DomainTooLong)
+}
+
+test "upstream_validator_quoted_local_part_cases" {
+    assert_ok("\"test@test\"@example.com")
+    assert_ok("\"\\\\\\011\"@here.com")
+    assert_ok("\"\\\\\\012\"@here.com")
+}
+
+// ---------------------------------------------------------------------------
+// 6. Exact Length Boundaries & Dot-Atom Edge Cases
+// ---------------------------------------------------------------------------
+
+test "exact_local_part_boundary_64_vs_65" {
+    let local64: str = repeat_byte_str(0x61u8, 64u64)
+    let local65: str = repeat_byte_str(0x61u8, 65u64)
+    assert_ok("$local64@example.com")
+    assert_err("$local65@example.com", .LocalPartTooLong)
+    assert_ok_opts("$local65@example.com", Options.default().with_long_local_parts())
+
+    // Quoted local part length counts outer quotes too (matching 0.3.1 part.len() > 64)
+    let q62: str = repeat_byte_str(0x61u8, 62u64)
+    let q63: str = repeat_byte_str(0x61u8, 63u64)
+    assert_ok("\"$q62\"@example.com")
+    assert_err("\"$q63\"@example.com", .LocalPartTooLong)
+}
+
+test "exact_domain_boundary_254_vs_255" {
+    // 63 + 1 + 63 + 1 + 63 + 1 + 62 = 254 (valid); +1 = 255 (DomainTooLong)
+    let l63: str = repeat_byte_str(0x61u8, 63u64)
+    let l62: str = repeat_byte_str(0x62u8, 62u64)
+    assert_ok("u@$l63.$l63.$l63.$l62")
+    assert_err("u@$l63.$l63.$l63.$l63", .DomainTooLong)
+}
+
+test "dot_atom_leading_trailing_consecutive_dots" {
+    assert_err(".abc@example.com", .InvalidCharacter)
+    assert_err("abc.@example.com", .InvalidCharacter)
+    assert_err("a..b@example.com", .InvalidCharacter)
+    assert_err(".@example.com", .InvalidCharacter)
+    assert_err("..@example.com", .InvalidCharacter)
+    assert_ok("a.b.c.d.e@example.com")
+    assert_ok("a@b.c.d.e.f")
+}
+
+// ---------------------------------------------------------------------------
+// 7. Quoted Local-Part & Escapes Edge Cases
+// ---------------------------------------------------------------------------
+
+test "quoted_local_part_valid_escapes_wsp_and_utf8" {
+    assert_ok("\"hello\\\"world\"@example.com")
+    assert_ok("\"back\\\\slash\"@example.com")
+    assert_ok("\"tab\there\"@example.com")
+    assert_ok("\"\\!\\~\"@example.com")
+    assert_ok("\"a b c\"@example.com")
+    assert_ok("\"юзер@дом\"@example.com")
+}
+
+test "quoted_local_part_invalid_escapes_and_controls" {
+    assert_err("\"\\ \"@example.com", .InvalidCharacter)
+    assert_err("\"\\\t\"@example.com", .InvalidCharacter)
+    assert_err("\"trailing\\\"", .MissingSeparator)
+    assert_err("\"trailing\\\"@example.com", .InvalidCharacter)
+    assert_err("\"unescaped\"quote\"@example.com", .InvalidCharacter)
+    assert_err("\"line\nbreak\"@example.com", .InvalidCharacter)
+    assert_err("\"cr\rhere\"@example.com", .InvalidCharacter)
+    assert_err("\"\\é\"@example.com", .InvalidCharacter)
+    assert_err("\"unclosed@example.com", .InvalidCharacter)
+    assert_err("unopened\"@example.com", .InvalidCharacter)
+    assert_err("\"del\u{7f}\"@example.com", .InvalidCharacter)
+    assert_err("\"nul\u{00}\"@example.com", .InvalidCharacter)
+}
+
+// ---------------------------------------------------------------------------
+// 8. Exhaustive IPv4 & IPv6 Domain-Literal Edge Cases
+// ---------------------------------------------------------------------------
+
+test "ipv4_domain_literal_valid_and_bypass_min_subdomains" {
+    assert_ok("u@[0.0.0.0]")
+    assert_ok("u@[255.255.255.255]")
+    assert_ok("u@[10.0.0.1]")
+    assert_ok("u@[172.16.254.1]")
+    assert_ok_opts("u@[127.0.0.1]", Options.default().with_minimum_sub_domains(5u64))
+}
+
+test "ipv4_domain_literal_rejects_leading_zeros_and_malformed" {
+    assert_err("u@[01.2.3.4]", .InvalidIPAddress)
+    assert_err("u@[00.0.0.0]", .InvalidIPAddress)
+    assert_err("u@[127.0.0.01]", .InvalidIPAddress)
+    assert_err("u@[256.0.0.1]", .InvalidIPAddress)
+    assert_err("u@[1.2.3]", .InvalidIPAddress)
+    assert_err("u@[1.2.3.4.5]", .InvalidIPAddress)
+    assert_err("u@[1.2.3.4.]", .InvalidIPAddress)
+    assert_err("u@[.1.2.3.4]", .InvalidIPAddress)
+    assert_err("u@[+1.2.3.4]", .InvalidIPAddress)
+    assert_err("u@[-1.2.3.4]", .InvalidIPAddress)
+    assert_err("u@[1..2.3]", .InvalidIPAddress)
+}
+
+test "ipv6_domain_literal_valid_forms" {
+    assert_ok("u@[::]")
+    assert_ok("u@[::1]")
+    assert_ok("u@[fe80::]")
+    assert_ok("u@[1:2:3:4:5:6:7::]")
+    assert_ok("u@[::2:3:4:5:6:7:8]")
+    assert_ok("u@[0001:0db8:0000:0000:0000:ff00:0042:8329]")
+    assert_ok("u@[::127.0.0.1]")
+    assert_ok("u@[::ffff:0.0.0.0]")
+    assert_ok("u@[1:2:3:4:5:6:127.0.0.1]")
+    assert_ok("u@[1:2:3:4:5::127.0.0.1]")
+    assert_ok("u@[IPV6:::1]")
+    assert_ok("u@[iPv6:fe80::1]")
+    assert_ok("u@[IPv6:::ffff:192.0.2.128]")
+}
+
+test "ipv6_domain_literal_invalid_forms" {
+    assert_err("u@[1:2:3:4:5:6:7::8]", .InvalidIPAddress)
+    assert_err("u@[1:2:3:4:5:6::127.0.0.1]", .InvalidIPAddress)
+    assert_err("u@[1:2:3:4:5:6:7:8:9]", .InvalidIPAddress)
+    assert_err("u@[1:2:3:4:5:6:7:127.0.0.1]", .InvalidIPAddress)
+    assert_err("u@[:::]", .InvalidIPAddress)
+    assert_err("u@[1:::2]", .InvalidIPAddress)
+    assert_err("u@[1::2::3]", .InvalidIPAddress)
+    assert_err("u@[:1]", .InvalidIPAddress)
+    assert_err("u@[1:]", .InvalidIPAddress)
+    assert_err("u@[2001:db8::1%eth0]", .InvalidIPAddress)
+    assert_err("u@[::127.0.0.1:80]", .InvalidIPAddress)
+    assert_err("u@[::ab.1.2.3]", .InvalidIPAddress)
+    assert_err("u@[IPv6:]", .InvalidIPAddress)
+    assert_err("u@[IPv6:192.168.0.1]", .InvalidIPAddress)
+    assert_err("u@[IPv4:127.0.0.1]", .InvalidIPAddress)
+}
+
+test "domain_literal_dtext_invalid_characters" {
+    assert_err("u@[ 127.0.0.1]", .InvalidCharacter)
+    assert_err("u@[127.0.0.1 ]", .InvalidCharacter)
+    assert_err("u@[[127.0.0.1]]", .InvalidCharacter)
+    assert_err("u@[127.0.0.1\\]", .InvalidCharacter)
+    assert_err("u@[127.0.0.1\n]", .InvalidCharacter)
+    assert_err("u@[127.0.0.1", .InvalidCharacter)
+    assert_err("u@127.0.0.1]", .InvalidCharacter)
+}
+
+// ---------------------------------------------------------------------------
+// 9. Display-Name Edge Cases
+// ---------------------------------------------------------------------------
+
+test "display_name_quoted_multiple_and_unicode_ws" {
+    let e1: EmailAddress = EmailAddress.parse("\"Jane <Doe>\" <jane@example.com>")?
+    assert e1.display_part() == "\"Jane <Doe>\""
+    assert e1.display_name() == .Some("\"Jane <Doe>\"")
+    assert e1.local_part() == "jane"
+    assert e1.domain() == "example.com"
+
+    let e2: EmailAddress = EmailAddress.parse("\"a\\\" <b@c.com>\"@example.com")?
+    assert e2.display_part() == ""
+    assert e2.local_part() == "\"a\\\" <b@c.com>\""
+    assert e2.domain() == "example.com"
+
+    let e3: EmailAddress = EmailAddress.parse("First <a@b.com> Second <c@d.com>")?
+    assert e3.display_part() == "First <a@b.com> Second"
+    assert e3.email() == "c@d.com"
+
+    let e4: EmailAddress = EmailAddress.parse("   <simon@example.com>")?
+    assert e4.display_part() == ""
+    assert e4.display_name().is_none()
+    assert e4.email() == "simon@example.com"
+
+    let e5: EmailAddress = EmailAddress.parse("\u{a0}Jane\u{a0} <jane@example.com>\u{3000}")?
+    assert e5.display_part() == "Jane"
+    assert e5.email() == "jane@example.com"
+}
+
+test "display_name_malformed_brackets_and_inner_errors" {
+    assert_err("Jane <jane@example.com", .MissingEndBracket)
+    assert_err("Jane <jane@example.com> extra", .MissingEndBracket)
+    assert_err("Jane <", .MissingEndBracket)
+    assert_err("Jane <>", .MissingSeparator)
+    assert_err("Jane <no_at_sign>", .MissingSeparator)
+    assert_err("Jane <@example.com>", .LocalPartEmpty)
+    assert_err("Jane <jane@>", .DomainEmpty)
+    assert_err("Jane <<jane@example.com>", .InvalidCharacter)
+}
+
+// ---------------------------------------------------------------------------
+// 10. Domain Error Precedence & Unicode IDN Edge Cases
+// ---------------------------------------------------------------------------
+
+test "domain_error_precedence_matches_upstream" {
+    let body65: str = repeat_byte_str(0x62u8, 65u64)
+    assert_err("u@-$body65.com", .InvalidCharacter)
+    assert_err("u@$body65-.com", .InvalidCharacter)
+    assert_err("u@a_$body65.com", .SubDomainTooLong)
+    assert_err("u@example.com.", .SubDomainEmpty)
+    assert_err("u@a..b.com", .SubDomainEmpty)
+    assert_err("u@.example.com", .SubDomainEmpty)
+}
+
+test "unicode_domain_label_alnum_edges_and_utf8_byte_limit" {
+    assert_err("u@—dash.com", .InvalidCharacter)
+    assert_err("u@dash—.com", .InvalidCharacter)
+    assert_err("u@😀.com", .InvalidCharacter)
+    assert_err("u@a.😀", .InvalidCharacter)
+    assert_ok("u@a—b.com")
+    assert_ok("user@münchen.de")
+    assert_ok("user@日本語.jp")
+    assert_ok("user@مثال.إختبار")
+
+    let e_label64: str = "éééééééééééééééééééééééééééééééé"
+    assert e_label64.len() == 64u64
+    assert_err("u@$e_label64.com", .SubDomainTooLong)
+    let e_label62: str = "ééééééééééééééééééééééééééééééé"
+    assert e_label62.len() == 62u64
+    assert_ok("u@$e_label62.com")
+}
+
+// ---------------------------------------------------------------------------
+// 11. Standalone Validators, `Options`, `Ord`/`Hash`/`Map`, URI & Raw UTF-8
+// ---------------------------------------------------------------------------
+
+test "standalone_local_part_validators" {
+    assert is_valid_local_part("user.name+tag")
+    assert EmailAddress.is_valid_local_part("\"a@b\"")
+    assert !is_valid_local_part("")
+    assert !is_valid_local_part(".leading")
+    assert !is_valid_local_part("trailing.")
+    assert !is_valid_local_part("a..b")
+    assert !is_valid_local_part("has space")
+    let local65: str = repeat_byte_str(0x78u8, 65u64)
+    assert !is_valid_local_part(local65)
+    assert is_valid_local_part_bytes_with_options(local65, Options.default().with_long_local_parts())
+}
+
+test "standalone_domain_validators" {
+    assert is_valid_domain("example.com")
+    assert EmailAddress.is_valid_domain("localhost")
+    assert is_valid_domain("[127.0.0.1]")
+    assert is_valid_domain("[IPv6:2001:db8::1]")
+    assert !is_valid_domain("")
+    assert !is_valid_domain("-bad.com")
+    assert !is_valid_domain("bad-.com")
+    assert !is_valid_domain("bad_char.com")
+    assert !is_valid_domain("[999.0.0.1]")
+    assert !is_valid_domain_bytes_with_options("localhost", Options.default().with_required_tld())
+    assert !is_valid_domain_bytes_with_options("[127.0.0.1]", Options.default().without_domain_literal())
+}
+
+test "options_builder_methods_roundtrip" {
+    let o0: Options = Options.default()
+    assert o0.minimum_sub_domains == 0u64
+    assert o0.allow_domain_literal
+    assert o0.allow_display_text
+    assert !o0.allow_long_local_parts
+
+    let o1: Options = o0
+        .with_required_tld()
+        .without_domain_literal()
+        .without_display_text()
+        .with_long_local_parts()
+    assert o1.minimum_sub_domains == 2u64
+    assert !o1.allow_domain_literal
+    assert !o1.allow_display_text
+    assert o1.allow_long_local_parts
+
+    let o2: Options = o1
+        .with_no_minimum_sub_domains()
+        .with_domain_literal()
+        .with_display_text()
+        .without_long_local_parts()
+    assert o2 == o0
+}
+
+test "email_address_ord_hash_and_map_dedup" {
+    let a: EmailAddress = EmailAddress.parse("alice@Example.COM")?
+    let b: EmailAddress = EmailAddress.parse("alice@example.com")?
+    let c: EmailAddress = EmailAddress.parse("Alice@example.com")?
+    let d: EmailAddress = EmailAddress.parse("alice@a.com")?
+    let e: EmailAddress = EmailAddress.parse("alice@Z.com")?
+
+    assert a == b
+    assert std.Hash.hash(a) == std.Hash.hash(b)
+    assert a != c
+    assert std.Ord.cmp(a, b) == Ordering.Equal
+    assert std.Ord.cmp(c, b) == Ordering.Less
+    assert std.Ord.cmp(d, a) == Ordering.Less
+    assert std.Ord.cmp(a, e) == Ordering.Less
+    assert !std.Ord.unordered(a)
+
+    let m: Map<EmailAddress, u64> = Map.new()
+    m.insert(move a, 42u64)
+    assert m.contains(b)
+    assert m.get(b)? == 42u64
+    assert !m.contains(c)
+}
+
+test "email_address_uri_encoding_and_format_into" {
+    let e1: EmailAddress = EmailAddress.parse("user+tag!#$$%&'*/=?@example.com")?
+    assert e1.to_uri() == "mailto:user%2Btag%21%23%24%25%26%27%2A%2F%3D%3F@example.com"
+
+    let e2: EmailAddress = EmailAddress.parse("jsmith@[IPv6:2001:db8::1]")?
+    assert e2.to_uri() == "mailto:jsmith@%5BIPv6%3A2001%3Adb8%3A%3A1%5D"
+
+    let e3: EmailAddress = EmailAddress.parse("\"(a,b);c\"@example.com")?
+    assert e3.to_uri() == "mailto:\"%28a%2Cb%29%3Bc\"@example.com"
+
+    let buf: [u8; 128] = [0u8; 128]
+    let n: u64 = e2.format_uri_into(mut buf)?
+    assert std.text.from_utf8_slice(buf[0u64..n])? == e2.to_uri()
+
+    let tiny: [u8; 10] = [0u8; 10]
+    let err: Result<u64, FormatError> = try e2.format_uri_into(mut tiny)
+    assert err == .Err(FormatError.new(n, 10u64))
+}
+
+test "all_17_email_error_codes_and_messages" {
+    let errs: [EmailError; 17] = [
+        .InvalidCharacter,
+        .MissingSeparator,
+        .LocalPartEmpty,
+        .LocalPartTooLong,
+        .DomainEmpty,
+        .DomainTooLong,
+        .SubDomainEmpty,
+        .SubDomainTooLong,
+        .DomainTooFew,
+        .DomainInvalidSeparator,
+        .UnbalancedQuotes,
+        .InvalidComment,
+        .InvalidIPAddress,
+        .UnsupportedDomainLiteral,
+        .UnsupportedDisplayName,
+        .MissingDisplayName,
+        .MissingEndBracket,
+    ]
+    let i: u64 = 0u64
+    while i < 17u64 {
+        assert errs[i].code() == i
+        assert !errs[i].to_str().is_empty()
+        i += 1u64
+    }
+}
+
+test "raw_invalid_utf8_bytes_rejected_local_and_quoted" {
+    let b1: [u8; 8] = [0x61u8, 0x80u8, 0x40u8, 0x61u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x6Du8]
+    assert (try parse_bytes(b1)) == .Err(.InvalidCharacter)
+
+    let b2: [u8; 8] = [0xC0u8, 0xAFu8, 0x40u8, 0x61u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x6Du8]
+    assert (try parse_bytes(b2)) == .Err(.InvalidCharacter)
+
+    let b3: [u8; 11] = [0x22u8, 0xEDu8, 0xA0u8, 0x80u8, 0x22u8, 0x40u8, 0x61u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x6Du8]
+    assert (try parse_bytes(b3)) == .Err(.InvalidCharacter)
+}
+
+test "raw_invalid_utf8_bytes_rejected_domain_literal_and_display" {
+    let b4: [u8; 12] = [0x61u8, 0x40u8, 0x61u8, 0xF4u8, 0x90u8, 0x80u8, 0x80u8, 0x61u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x6Du8]
+    assert (try parse_bytes(b4)) == .Err(.InvalidCharacter)
+
+    let b5: [u8; 6] = [0x61u8, 0x40u8, 0x61u8, 0xE2u8, 0x82u8, 0x62u8]
+    assert (try parse_bytes(b5)) == .Err(.InvalidCharacter)
+
+    let b6: [u8; 5] = [0x61u8, 0x40u8, 0x5Bu8, 0xFFu8, 0x5Du8]
+    assert (try parse_bytes(b6)) == .Err(.InvalidCharacter)
+
+    let b7: [u8; 11] = [0xFFu8, 0x20u8, 0x3Cu8, 0x61u8, 0x40u8, 0x62u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x6Du8, 0x3Eu8]
+    assert (try parse_bytes(b7)) == .Err(.InvalidCharacter)
+}
+
+test "email_parts_offsets_and_fast_slow_equivalence" {
+    let s1: str = "alice.smith+dev@sub.example.co.uk"
+    let p1: EmailParts = parse_bytes(s1)?
+    assert !p1.has_display
+    assert p1.local_start == 0u64 && p1.local_end == 15u64
+    assert p1.domain_start == 16u64 && p1.domain_end == 33u64
+    assert p1.display_start == 0u64 && p1.display_end == 0u64
+    assert p1.local_len() == 15u64
+    assert p1.domain_len() == 17u64
+    assert p1.display_len() == 0u64
+    assert p1.email_len() == 33u64
+    assert p1.local_str(s1) == "alice.smith+dev"
+    assert p1.domain_str(s1) == "sub.example.co.uk"
+    assert p1.display_str(s1) == ""
+    assert p1.email_str(s1) == s1
+    assert parse_bytes_slow(s1, Options.default())? == p1
+
+    let s2: str = "  Jane Doe <jane+1@example.org> "
+    let p2: EmailParts = parse_bytes(s2)?
+    assert p2.has_display
+    assert p2.display_str(s2) == "Jane Doe"
+    assert p2.local_str(s2) == "jane+1"
+    assert p2.domain_str(s2) == "example.org"
+    assert p2.email_str(s2) == "jane+1@example.org"
+    assert std.bytes.eq(p2.local_bytes(s2), "jane+1")
+    assert std.bytes.eq(p2.domain_bytes(s2), "example.org")
+    assert std.bytes.eq(p2.display_bytes(s2), "Jane Doe")
+    assert std.bytes.eq(p2.email_bytes(s2), "jane+1@example.org")
+}

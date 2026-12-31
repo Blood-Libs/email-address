@@ -1,0 +1,278 @@
+/// Owned RFC-compliant `EmailAddress` type with full semantic parity against
+/// `email_address 0.3.1`:
+/// - `parse`, `parse_with_options`, `new_unchecked`
+/// - `is_valid`, `is_valid_with_options`, `is_valid_local_part`, `is_valid_domain`
+/// - Zero-copy borrowed accessors: `local_part`, `domain`, `display_part`,
+///   `display_name`, `email`, `as_str`, `parts`
+/// - Formatting: `to_uri`, `format_uri_into`, `to_display`, `to_display_string`
+/// - RFC 5321 §2.4 traits (`Eq`, `Ord`, `Hash`, `Show`): case-sensitive local-part,
+///   ASCII case-insensitive domain — all zero-allocation!
+namespace email_address
+
+/// Validated owned email address storing the original UTF-8 text and its
+/// precomputed [[EmailParts]] offsets for O(1) zero-copy component access.
+pub struct EmailAddress {
+    priv raw: str
+    priv parsed: EmailParts
+}
+
+// ---------------------------------------------------------------------------
+// Constructors & Static Validators
+// ---------------------------------------------------------------------------
+
+/// Parse and validate an [[EmailAddress]] with default [[Options]].
+pub fn EmailAddress.parse(s: str) -> EmailAddress fails { EmailError } {
+    let p: EmailParts = parse_bytes_with_options(s, Options.default())?
+    EmailAddress { raw: s.clone(), parsed: p }
+}
+
+/// Parse and validate an [[EmailAddress]] with custom [[Options]].
+pub fn EmailAddress.parse_with_options(s: str, opts: Options) -> EmailAddress fails { EmailError } {
+    let p: EmailParts = parse_bytes_with_options(s, opts)?
+    EmailAddress { raw: s.clone(), parsed: p }
+}
+
+/// Construct an [[EmailAddress]] without validating `s` (caller asserts validity),
+/// matching `email_address 0.3.1`'s `EmailAddress::new_unchecked`.
+pub fn EmailAddress.new_unchecked(s: str) -> EmailAddress {
+    let p: EmailParts = split_parts_unchecked(s)
+    EmailAddress { raw: s.clone(), parsed: p }
+}
+
+/// Returns `true` iff `s` is a valid email address under default [[Options]].
+@inline
+pub fn EmailAddress.is_valid(s: str) -> bool {
+    is_valid_bytes(s)
+}
+
+/// Returns `true` iff `s` is a valid email address under custom [[Options]].
+@inline
+pub fn EmailAddress.is_valid_with_options(s: str, opts: Options) -> bool {
+    is_valid_bytes_with_options(s, opts)
+}
+
+/// Returns `true` iff `part` is a valid `local-part` under default [[Options]].
+@inline
+pub fn EmailAddress.is_valid_local_part(part: str) -> bool {
+    is_valid_local_part_bytes(part)
+}
+
+/// Returns `true` iff `part` is a valid `domain` under default [[Options]].
+@inline
+pub fn EmailAddress.is_valid_domain(part: str) -> bool {
+    is_valid_domain_bytes(part)
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Copy Component Accessors
+// ---------------------------------------------------------------------------
+
+/// Return the entire raw email address string as a zero-copy `view str`.
+@inline(always)
+pub fn EmailAddress.as_str(e: EmailAddress) -> view str {
+    e.raw[0u64..e.raw.len()]
+}
+
+/// Return the precomputed [[EmailParts]] offsets over `e.as_str()`.
+@inline(always)
+pub fn EmailAddress.parts(e: EmailAddress) -> EmailParts {
+    e.parsed
+}
+
+/// Return the `local-part` as a zero-copy `view str` (O(1), zero allocations).
+@inline(always)
+pub fn EmailAddress.local_part(e: EmailAddress) -> view str {
+    e.raw[e.parsed.local_start..e.parsed.local_end]
+}
+
+/// Return the `domain` as a zero-copy `view str` (O(1), zero allocations).
+@inline(always)
+pub fn EmailAddress.domain(e: EmailAddress) -> view str {
+    e.raw[e.parsed.domain_start..e.parsed.domain_end]
+}
+
+/// Return the trimmed display part as a zero-copy `view str` (`""` if none),
+/// matching `email_address 0.3.1`'s `EmailAddress::display_part`.
+@inline(always)
+pub fn EmailAddress.display_part(e: EmailAddress) -> view str {
+    e.raw[e.parsed.display_start..e.parsed.display_end]
+}
+
+/// Return the trimmed display name if present (`.Some(name)`), or `.None` if absent.
+@inline(always)
+pub fn EmailAddress.display_name(e: EmailAddress) -> Option<view str> {
+    if e.parsed.has_display {
+        .Some(e.raw[e.parsed.display_start..e.parsed.display_end])
+    } else {
+        .None
+    }
+}
+
+/// Return the bare `local@domain` (`addr-spec`) as a zero-copy `view str`,
+/// matching `email_address 0.3.1`'s `EmailAddress::email`.
+@inline(always)
+pub fn EmailAddress.email(e: EmailAddress) -> view str {
+    e.raw[e.parsed.local_start..e.parsed.domain_end]
+}
+
+// ---------------------------------------------------------------------------
+// Formatting (`to_uri`, `format_uri_into`, `to_display`, `to_display_string`)
+// ---------------------------------------------------------------------------
+
+/// Format this email address as a `"mailto:..."` URI directly into `buf` with
+/// zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@inline
+pub fn EmailAddress.format_uri_into(e: EmailAddress, mut buf: [u8]) -> u64 fails { FormatError } {
+    format_uri_bytes_into(e.raw, mut buf)?
+}
+
+/// Return this email address formatted as a URI (`"mailto:..."`) with RFC 3986
+/// reserved bytes percent-encoded, matching `email_address 0.3.1`'s `to_uri`.
+pub fn EmailAddress.to_uri(e: EmailAddress) -> str {
+    let raw: [u8] = e.raw
+    let needed: u64 = uri_encoded_len(raw)
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(needed)
+    out.push_str("mailto:")
+    let i: u64 = 0u64
+    let n: u64 = raw.len()
+    while i < n {
+        let b: u8 = raw[i]
+        if URI_RESERVED_LUT[b.to_u64()] != 0u8 {
+            out.push_byte(0x25u8)
+            out.push_byte(HEX_UPPER[((b >> 4u8) & 0x0Fu8).to_u64()])
+            out.push_byte(HEX_UPPER[(b & 0x0Fu8).to_u64()])
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+/// Return `"$name <$e>"`, matching `email_address 0.3.1`'s `EmailAddress::to_display`.
+pub fn EmailAddress.to_display(e: EmailAddress, name: str) -> str {
+    "$name <${e.raw}>"
+}
+
+/// Return the canonical display representation of `e`:
+/// `"${display} <${email}>"` when a display name is present, or `"${email}"` otherwise.
+pub fn EmailAddress.to_display_string(e: EmailAddress) -> str {
+    if e.parsed.has_display {
+        let disp: view str = e.raw[e.parsed.display_start..e.parsed.display_end]
+        let addr: view str = e.raw[e.parsed.local_start..e.parsed.domain_end]
+        "$disp <$addr>"
+    } else {
+        e.raw[e.parsed.local_start..e.parsed.domain_end].clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5321 §2.4 `Eq`, `Ord`, `Hash`, `Show` (Zero Heap Allocations)
+// ---------------------------------------------------------------------------
+
+/// Finds the last `'@'` in `b` (`b.len()` if absent), matching `0.3.1`'s `split_at(&self.0)`.
+@inline
+priv fn last_at_pos(b: [u8]) -> u64 {
+    rfind_at(b, 0u64, b.len())
+}
+
+/// Case-sensitive left of last `'@'`, ASCII case-insensitive right of last `'@'`
+/// (matches `email_address 0.3.1`'s `PartialEq` / `Eq` with zero allocations).
+impl std.Eq for EmailAddress {
+    @overflow(wrap)
+    fn eq(a: Self, b: Self) -> bool {
+        let ab: [u8] = a.raw
+        let bb: [u8] = b.raw
+        let n: u64 = ab.len()
+        if n != bb.len() {
+            return false
+        }
+        let a_at: u64 = last_at_pos(ab)
+        let b_at: u64 = last_at_pos(bb)
+        if a_at != b_at {
+            return false
+        }
+        let i: u64 = 0u64
+        while i < a_at {
+            if ab[i] != bb[i] {
+                return false
+            }
+            i += 1u64
+        }
+        while i < n {
+            if ascii_lower_byte(ab[i]) != ascii_lower_byte(bb[i]) {
+                return false
+            }
+            i += 1u64
+        }
+        true
+    }
+}
+
+/// Canonical lexicographic ordering matching `email_address 0.3.1`'s `Ord`
+/// (`with_lowercase_domain().cmp(&other.with_lowercase_domain())`, zero allocations).
+impl std.Ord for EmailAddress {
+    @overflow(wrap)
+    fn cmp(a: Self, b: Self) -> Ordering {
+        let ab: [u8] = a.raw
+        let bb: [u8] = b.raw
+        let an: u64 = ab.len()
+        let bn: u64 = bb.len()
+        let a_at: u64 = last_at_pos(ab)
+        let b_at: u64 = last_at_pos(bb)
+        let lim: u64 = if an < bn { an } else { bn }
+        let i: u64 = 0u64
+        while i < lim {
+            let ca: u8 = if i > a_at { ascii_lower_byte(ab[i]) } else { ab[i] }
+            let cb: u8 = if i > b_at { ascii_lower_byte(bb[i]) } else { bb[i] }
+            if ca < cb {
+                return Ordering.Less
+            }
+            if ca > cb {
+                return Ordering.Greater
+            }
+            i += 1u64
+        }
+        if an < bn {
+            Ordering.Less
+        } else if an > bn {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+
+    @inline(always)
+    fn unordered(_x: Self) -> bool {
+        false
+    }
+}
+
+/// Case-consistent FNV-1a 64-bit hash: `a == b ==> hash(a) == hash(b)` (zero allocations).
+impl std.Hash for EmailAddress {
+    @overflow(wrap)
+    fn hash(e: Self) -> u64 {
+        let b: [u8] = e.raw
+        let n: u64 = b.len()
+        let at: u64 = last_at_pos(b)
+        let h: u64 = std.hash.FNV_BASIS
+        let i: u64 = 0u64
+        while i < at {
+            h = (h ^ b[i].to_u64()) * std.hash.FNV_PRIME
+            i += 1u64
+        }
+        while i < n {
+            h = (h ^ ascii_lower_byte(b[i]).to_u64()) * std.hash.FNV_PRIME
+            i += 1u64
+        }
+        h
+    }
+}
+
+/// Formats as the raw email address text, matching `email_address 0.3.1`'s `Display`.
+impl std.Show for EmailAddress {
+    @inline
+    fn show(e: Self, mut s: str) {
+        s.push(e.raw)
+    }
+}

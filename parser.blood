@@ -1,0 +1,858 @@
+/// Zero-allocation RFC 5321 / RFC 5322 / RFC 6531 byte-slice email parser and
+/// validator with full semantic parity against `email_address 0.3.1`.
+///
+/// Architecture:
+/// - **Single-pass ASCII fast path:** plain ASCII `dot-atom@ldh-domain` inputs
+///   are validated and split in one forward scan using 256-byte LUTs (`ATEXT_LUT`,
+///   `LDH_LUT`) with zero heap allocations and zero rescans.
+/// - **Exact general path (`parse_bytes_slow`):** handles display names
+///   (`"Name <addr>"`, Unicode `str.trim()`), quoted local parts (`"a\"b"@c.com`),
+///   IPv4/IPv6 domain literals (`[127.0.0.1]`, `[IPv6:2001:db8::1]`), RFC 6531
+///   internationalized UTF-8 local parts & IDN labels (`std.text.is_alphanumeric`),
+///   and exact `email_address 0.3.1` error precedence — also strictly zero-alloc
+///   (`@budget(max_heap_allocs: 0)`).
+/// - **Zero-alloc URI formatter (`format_uri_bytes_into`):** encodes `mailto:` +
+///   RFC 3986 reserved bytes directly into a caller-supplied `[u8]` buffer.
+namespace email_address
+
+// ---------------------------------------------------------------------------
+// Internal UTF-8 Decoding & Unicode Whitespace Helpers (Zero Heap Allocs)
+// ---------------------------------------------------------------------------
+
+/// Decodes one strict RFC 3629 UTF-8 scalar at `b[i..end]`.
+/// Returns `(scalar, byte_len)` where `byte_len == 0` signals invalid UTF-8.
+@inline
+@overflow(wrap)
+priv fn decode_utf8_at(b: [u8], i: u64, end: u64) -> (u32, u64)
+    requires i < end && end <= b.len()
+{
+    let b0: u8 = b[i]
+    if b0 < 0x80u8 {
+        return (b0.to_u32(), 1u64)
+    }
+    let avail: u64 = end - i
+    if b0 >= 0xC2u8 && b0 <= 0xDFu8 {
+        if avail < 2u64 {
+            return (0u32, 0u64)
+        }
+        let b1: u8 = b[i + 1u64]
+        if (b1 & 0xC0u8) != 0x80u8 {
+            return (0u32, 0u64)
+        }
+        let cp: u32 = ((b0.to_u32() & 0x1Fu32) << 6u32) | (b1.to_u32() & 0x3Fu32)
+        return (cp, 2u64)
+    }
+    if b0 >= 0xE0u8 && b0 <= 0xEFu8 {
+        if avail < 3u64 {
+            return (0u32, 0u64)
+        }
+        let b1: u8 = b[i + 1u64]
+        let b2: u8 = b[i + 2u64]
+        let lo1: u8 = if b0 == 0xE0u8 { 0xA0u8 } else { 0x80u8 }
+        let hi1: u8 = if b0 == 0xEDu8 { 0x9Fu8 } else { 0xBFu8 }
+        if b1 < lo1 || b1 > hi1 || (b2 & 0xC0u8) != 0x80u8 {
+            return (0u32, 0u64)
+        }
+        let cp: u32 = ((b0.to_u32() & 0x0Fu32) << 12u32)
+            | ((b1.to_u32() & 0x3Fu32) << 6u32)
+            | (b2.to_u32() & 0x3Fu32)
+        return (cp, 3u64)
+    }
+    if b0 >= 0xF0u8 && b0 <= 0xF4u8 {
+        if avail < 4u64 {
+            return (0u32, 0u64)
+        }
+        let b1: u8 = b[i + 1u64]
+        let b2: u8 = b[i + 2u64]
+        let b3: u8 = b[i + 3u64]
+        let lo1: u8 = if b0 == 0xF0u8 { 0x90u8 } else { 0x80u8 }
+        let hi1: u8 = if b0 == 0xF4u8 { 0x8Fu8 } else { 0xBFu8 }
+        if b1 < lo1 || b1 > hi1 || (b2 & 0xC0u8) != 0x80u8 || (b3 & 0xC0u8) != 0x80u8 {
+            return (0u32, 0u64)
+        }
+        let cp: u32 = ((b0.to_u32() & 0x07u32) << 18u32)
+            | ((b1.to_u32() & 0x3Fu32) << 12u32)
+            | ((b2.to_u32() & 0x3Fu32) << 6u32)
+            | (b3.to_u32() & 0x3Fu32)
+        return (cp, 4u64)
+    }
+    (0u32, 0u64)
+}
+
+@inline
+priv fn is_unicode_alnum_scalar(cp: u32) -> bool {
+    if cp < 1_114_112u32 && (cp < 55_296u32 || cp > 57_343u32) {
+        std.text.is_alphanumeric(std.text.Char(cp))
+    } else {
+        false
+    }
+}
+
+@inline
+priv fn is_unicode_ws_scalar(cp: u32) -> bool {
+    if cp < 1_114_112u32 && (cp < 55_296u32 || cp > 57_343u32) {
+        std.text.is_whitespace(std.text.Char(cp))
+    } else {
+        false
+    }
+}
+
+/// Validates that `b[start..end]` is well-formed UTF-8 (ASCII fast-skipping).
+@inline
+@overflow(wrap)
+priv fn is_valid_utf8_range(b: [u8], start: u64, end: u64) -> bool
+    requires start <= end && end <= b.len()
+{
+    let i: u64 = start
+    while i < end {
+        if b[i] < 0x80u8 {
+            i += 1u64
+        } else {
+            let (_, clen): (u32, u64) = decode_utf8_at(b, i, end)
+            if clen == 0u64 {
+                return false
+            }
+            i += clen
+        }
+    }
+    true
+}
+
+/// Trims leading and trailing Unicode whitespace from `b[start..end]`,
+/// matching Rust's `str::trim()`.
+@inline
+@overflow(wrap)
+priv fn trim_unicode_ws(b: [u8], start: u64, end: u64) -> (u64, u64)
+    requires start <= end && end <= b.len()
+{
+    let s: u64 = start
+    let e: u64 = end
+    while s < e {
+        let ch: u8 = b[s]
+        if ch < 0x80u8 {
+            if ch == 0x20u8 || (ch >= 0x09u8 && ch <= 0x0Du8) {
+                s += 1u64
+            } else {
+                break
+            }
+        } else {
+            let (cp, clen): (u32, u64) = decode_utf8_at(b, s, e)
+            if clen > 0u64 && is_unicode_ws_scalar(cp) {
+                s += clen
+            } else {
+                break
+            }
+        }
+    }
+    while e > s {
+        let ch: u8 = b[e - 1u64]
+        if ch < 0x80u8 {
+            if ch == 0x20u8 || (ch >= 0x09u8 && ch <= 0x0Du8) {
+                e -= 1u64
+            } else {
+                break
+            }
+        } else {
+            let p: u64 = e - 1u64
+            let steps: u64 = 0u64
+            while p > s && steps < 3u64 && (b[p] & 0xC0u8) == 0x80u8 {
+                p -= 1u64
+                steps += 1u64
+            }
+            let (cp, clen): (u32, u64) = decode_utf8_at(b, p, e)
+            if clen == e - p && is_unicode_ws_scalar(cp) {
+                e = p
+            } else {
+                break
+            }
+        }
+    }
+    (s, e)
+}
+
+// ---------------------------------------------------------------------------
+// Component Splitting Helpers (Exact `email_address 0.3.1` Parity)
+// ---------------------------------------------------------------------------
+
+/// Finds the byte offset of the last `" <"` outside double-quoted regions
+/// (with `\` escapes active only inside double quotes), matching
+/// `email_address 0.3.1`'s `find_display_separator`. Returns `end` if absent.
+@inline
+@overflow(wrap)
+priv fn find_display_sep(b: [u8], start: u64, end: u64) -> u64
+    requires start <= end && end <= b.len()
+{
+    let in_quote: bool = false
+    let escaped: bool = false
+    let sep: u64 = end
+    let i: u64 = start
+    while i < end {
+        let ch: u8 = b[i]
+        if !in_quote && ch == 0x20u8 && i + 1u64 < end && b[i + 1u64] == 0x3Cu8 {
+            sep = i
+        }
+        if escaped {
+            escaped = false
+        } else if in_quote && ch == 0x5Cu8 {
+            escaped = true
+        } else if ch == 0x22u8 {
+            in_quote = !in_quote
+        }
+        i += 1u64
+    }
+    sep
+}
+
+/// Finds the last `'@'` (`0x40`) in `b[start..end]`, matching `str::rsplit_once('@')`.
+/// Returns `end` if no `'@'` exists.
+@inline
+@overflow(wrap)
+priv fn rfind_at(b: [u8], start: u64, end: u64) -> u64
+    requires start <= end && end <= b.len()
+{
+    let i: u64 = end
+    while i > start {
+        i -= 1u64
+        if b[i] == 0x40u8 {
+            return i
+        }
+    }
+    end
+}
+
+/// Non-failing offset split for `EmailAddress.new_unchecked` (assumes valid or best-effort).
+@inline
+@overflow(wrap)
+priv fn split_parts_unchecked(b: [u8]) -> EmailParts {
+    let n: u64 = b.len()
+    let sep: u64 = find_display_sep(b, 0u64, n)
+    let disp_s: u64 = 0u64
+    let disp_e: u64 = 0u64
+    let email_s: u64 = 0u64
+    let email_e: u64 = n
+
+    if sep < n {
+        let (rs, re): (u64, u64) = trim_unicode_ws(b, sep + 2u64, n)
+        if re > rs && b[re - 1u64] == 0x3Eu8 {
+            let (ds, de): (u64, u64) = trim_unicode_ws(b, 0u64, sep)
+            disp_s = ds
+            disp_e = de
+            email_s = rs
+            email_e = re - 1u64
+        }
+    }
+
+    let has_disp: bool = disp_e > disp_s
+    let final_ds: u64 = if has_disp { disp_s } else { 0u64 }
+    let final_de: u64 = if has_disp { disp_e } else { 0u64 }
+    let at: u64 = rfind_at(b, email_s, email_e)
+    if at < email_e {
+        EmailParts {
+            local_start: email_s,
+            local_end: at,
+            domain_start: at + 1u64,
+            domain_end: email_e,
+            display_start: final_ds,
+            display_end: final_de,
+            has_display: has_disp,
+        }
+    } else {
+        EmailParts {
+            local_start: email_s,
+            local_end: email_e,
+            domain_start: email_e,
+            domain_end: email_e,
+            display_start: final_ds,
+            display_end: final_de,
+            has_display: has_disp,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Local-Part Validation (`dot-atom-text` & `quoted-string`)
+// ---------------------------------------------------------------------------
+
+/// Validates quoted local-part interior `b[start..end]` (after stripping outer `"`).
+@inline
+@overflow(wrap)
+priv fn validate_quoted_local(b: [u8], start: u64, end: u64) -> () fails { EmailError }
+    requires start <= end && end <= b.len()
+{
+    let i: u64 = start
+    while i < end {
+        let cls: u8 = QTEXT_LUT[b[i].to_u64()]
+        if cls == 1u8 {
+            i += 1u64
+        } else if cls == 2u8 {
+            // Quoted-pair: '\' followed by ASCII VCHAR (0x21..=0x7E) per `email_address 0.3.1`.
+            if i + 1u64 >= end {
+                fail .InvalidCharacter
+            }
+            let next: u8 = b[i + 1u64]
+            if next < 0x21u8 || next > 0x7Eu8 {
+                fail .InvalidCharacter
+            }
+            i += 2u64
+        } else if cls == 3u8 {
+            let (_, clen): (u32, u64) = decode_utf8_at(b, i, end)
+            if clen == 0u64 {
+                fail .InvalidCharacter
+            }
+            i += clen
+        } else {
+            fail .InvalidCharacter
+        }
+    }
+}
+
+/// Validates unquoted `dot-atom-text` local-part `b[start..end]` (`start < end`).
+@inline
+@overflow(wrap)
+priv fn validate_unquoted_local(b: [u8], start: u64, end: u64) -> () fails { EmailError }
+    requires start < end && end <= b.len()
+{
+    // Leading or trailing '.' yields an empty atom.
+    if b[start] == 0x2Eu8 || b[end - 1u64] == 0x2Eu8 {
+        fail .InvalidCharacter
+    }
+    let i: u64 = start
+    while i < end {
+        let cls: u8 = ATEXT_LUT[b[i].to_u64()]
+        if cls == 1u8 {
+            i += 1u64
+        } else if cls == 2u8 {
+            // Consecutive dots ("..") yield an empty atom; start != '.' guarantees i > start.
+            if b[i - 1u64] == 0x2Eu8 {
+                fail .InvalidCharacter
+            }
+            i += 1u64
+        } else if cls == 3u8 {
+            let (_, clen): (u32, u64) = decode_utf8_at(b, i, end)
+            if clen == 0u64 {
+                fail .InvalidCharacter
+            }
+            i += clen
+        } else {
+            fail .InvalidCharacter
+        }
+    }
+}
+
+/// Validates `local-part` in `b[start..end]` according to `opts`.
+@inline
+@overflow(wrap)
+priv fn validate_local_part_range(b: [u8], start: u64, end: u64, opts: Options) -> () fails { EmailError }
+    requires start <= end && end <= b.len()
+{
+    let len: u64 = end - start
+    if len == 0u64 {
+        fail .LocalPartEmpty
+    }
+    if len > LOCAL_PART_MAX_LENGTH && !opts.allow_long_local_parts {
+        fail .LocalPartTooLong
+    }
+    if b[start] == 0x22u8 && b[end - 1u64] == 0x22u8 {
+        // <= 2 handles both `""` and single `"` matching `email_address 0.3.1`.
+        if len <= 2u64 {
+            fail .LocalPartEmpty
+        }
+        validate_quoted_local(b, start + 1u64, end - 1u64)?
+    } else {
+        validate_unquoted_local(b, start, end)?
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Domain Validation (`text domain` & `domain-literal`)
+// ---------------------------------------------------------------------------
+
+/// Validates a non-empty DNS label `b[ls..le]` containing at least one non-ASCII byte,
+/// preserving exact `email_address 0.3.1` error precedence:
+/// 1. First char must be `is_alphanumeric` (`InvalidCharacter`).
+/// 2. Last char must be `is_alphanumeric` (`InvalidCharacter`).
+/// 3. Byte length `<= 63` (`SubDomainTooLong`).
+/// 4. Every char must be ASCII alnum, `'-'`, or valid UTF-8 non-ASCII (`InvalidCharacter`).
+@cold
+@overflow(wrap)
+priv fn validate_unicode_label(b: [u8], ls: u64, le: u64) -> () fails { EmailError }
+    requires ls < le && le <= b.len()
+{
+    // 1. First char alphanumeric check
+    let first: u8 = b[ls]
+    if first < 0x80u8 {
+        if LDH_LUT[first.to_u64()] != 0u8 {
+            fail .InvalidCharacter
+        }
+    } else {
+        let (cp0, len0): (u32, u64) = decode_utf8_at(b, ls, le)
+        if len0 == 0u64 || !is_unicode_alnum_scalar(cp0) {
+            fail .InvalidCharacter
+        }
+    }
+
+    // 2. Last char alphanumeric check
+    let last: u8 = b[le - 1u64]
+    if last < 0x80u8 {
+        if LDH_LUT[last.to_u64()] != 0u8 {
+            fail .InvalidCharacter
+        }
+    } else {
+        let p: u64 = le - 1u64
+        let steps: u64 = 0u64
+        while p > ls && steps < 3u64 && (b[p] & 0xC0u8) == 0x80u8 {
+            p -= 1u64
+            steps += 1u64
+        }
+        let (cp_last, len_last): (u32, u64) = decode_utf8_at(b, p, le)
+        if len_last != le - p || !is_unicode_alnum_scalar(cp_last) {
+            fail .InvalidCharacter
+        }
+    }
+
+    // 3. Label byte-length limit (checked before interior chars in `email_address 0.3.1`)
+    if le - ls > SUB_DOMAIN_MAX_LENGTH {
+        fail .SubDomainTooLong
+    }
+
+    // 4. All interior characters must be ASCII alnum, '-', or valid UTF-8 non-ASCII
+    let k: u64 = ls
+    while k < le {
+        let ch: u8 = b[k]
+        if ch < 0x80u8 {
+            if LDH_LUT[ch.to_u64()] > 1u8 {
+                fail .InvalidCharacter
+            }
+            k += 1u64
+        } else {
+            let (_, clen): (u32, u64) = decode_utf8_at(b, k, le)
+            if clen == 0u64 {
+                fail .InvalidCharacter
+            }
+            k += clen
+        }
+    }
+}
+
+/// Validates a dot-separated DNS text domain `b[start..end]` (`start < end`)
+/// with exact `email_address 0.3.1` error precedence.
+@inline
+@overflow(wrap)
+priv fn validate_text_domain(b: [u8], start: u64, end: u64, opts: Options) -> () fails { EmailError }
+    requires start < end && end <= b.len()
+{
+    let i: u64 = start
+    let sub_domains: u64 = 0u64
+
+    while true {
+        let ls: u64 = i
+        let has_non_ascii: bool = false
+        let has_bad_ascii: bool = false
+
+        while i < end {
+            let lc: u8 = LDH_LUT[b[i].to_u64()]
+            if lc <= 1u8 {
+                i += 1u64
+            } else if lc == 2u8 {
+                // '.' separator
+                break
+            } else if lc == 3u8 {
+                has_non_ascii = true
+                i += 1u64
+            } else {
+                has_bad_ascii = true
+                i += 1u64
+            }
+        }
+
+        let le: u64 = i
+        let llen: u64 = le - ls
+        if llen == 0u64 {
+            fail .SubDomainEmpty
+        }
+
+        if has_non_ascii {
+            validate_unicode_label(b, ls, le)?
+        } else {
+            // Exact precedence: starts_with(alnum) -> ends_with(alnum) -> len <= 63 -> all(ldh)
+            if LDH_LUT[b[ls].to_u64()] != 0u8 {
+                fail .InvalidCharacter
+            }
+            if LDH_LUT[b[le - 1u64].to_u64()] != 0u8 {
+                fail .InvalidCharacter
+            }
+            if llen > SUB_DOMAIN_MAX_LENGTH {
+                fail .SubDomainTooLong
+            }
+            if has_bad_ascii {
+                fail .InvalidCharacter
+            }
+        }
+
+        sub_domains += 1u64
+        if i == end {
+            break
+        }
+        // Consume '.' and validate next label (if '.' was last byte, next iter fails SubDomainEmpty).
+        i += 1u64
+    }
+
+    if sub_domains < opts.minimum_sub_domains {
+        fail .DomainTooFew
+    }
+}
+
+/// Validates domain-literal interior `b[start..end]` (after stripping outer `[` and `]`).
+@inline
+@overflow(wrap)
+priv fn validate_literal_domain(b: [u8], start: u64, end: u64) -> () fails { EmailError }
+    requires start <= end && end <= b.len()
+{
+    let i: u64 = start
+    while i < end {
+        let cls: u8 = DTEXT_LUT[b[i].to_u64()]
+        if cls == 1u8 {
+            i += 1u64
+        } else if cls == 2u8 {
+            let (_, clen): (u32, u64) = decode_utf8_at(b, i, end)
+            if clen == 0u64 {
+                fail .InvalidCharacter
+            }
+            i += clen
+        } else {
+            fail .InvalidCharacter
+        }
+    }
+    if !is_valid_ip_literal_range(b, start, end) {
+        fail .InvalidIPAddress
+    }
+}
+
+/// Validates `domain` in `b[start..end]` according to `opts`.
+@inline
+@overflow(wrap)
+priv fn validate_domain_range(b: [u8], start: u64, end: u64, opts: Options) -> () fails { EmailError }
+    requires start <= end && end <= b.len()
+{
+    let len: u64 = end - start
+    if len == 0u64 {
+        fail .DomainEmpty
+    }
+    if len > DOMAIN_MAX_LENGTH {
+        fail .DomainTooLong
+    }
+    if b[start] == 0x5Bu8 && b[end - 1u64] == 0x5Du8 {
+        if opts.allow_domain_literal {
+            validate_literal_domain(b, start + 1u64, end - 1u64)?
+        } else {
+            fail .UnsupportedDomainLiteral
+        }
+    } else {
+        validate_text_domain(b, start, end, opts)?
+    }
+}
+
+// ---------------------------------------------------------------------------
+// General Slow Path & Fast-Path Entry Point
+// ---------------------------------------------------------------------------
+
+/// General zero-allocation parser handling display names, quoted strings,
+/// domain literals, RFC 6531 UTF-8, and exact `email_address 0.3.1` error precedence.
+@overflow(wrap)
+priv fn parse_bytes_slow(input: [u8], opts: Options) -> EmailParts fails { EmailError } {
+    let n: u64 = input.len()
+    let sep: u64 = find_display_sep(input, 0u64, n)
+
+    let disp_s: u64 = 0u64
+    let disp_e: u64 = 0u64
+    let email_s: u64 = 0u64
+    let email_e: u64 = n
+
+    if sep < n {
+        let (rs, re): (u64, u64) = trim_unicode_ws(input, sep + 2u64, n)
+        if re == rs || input[re - 1u64] != 0x3Eu8 {
+            fail .MissingEndBracket
+        }
+        email_s = rs
+        email_e = re - 1u64
+        let (ds, de): (u64, u64) = trim_unicode_ws(input, 0u64, sep)
+        disp_s = ds
+        disp_e = de
+    }
+
+    let at: u64 = rfind_at(input, email_s, email_e)
+    if at == email_e {
+        fail .MissingSeparator
+    }
+
+    let local_s: u64 = email_s
+    let local_e: u64 = at
+    let dom_s: u64 = at + 1u64
+    let dom_e: u64 = email_e
+    let has_display: bool = disp_e > disp_s
+    let local_starts_lt: bool = local_s < local_e && input[local_s] == 0x3Cu8
+
+    if has_display && !opts.allow_display_text {
+        fail .UnsupportedDisplayName
+    }
+    if !has_display && local_starts_lt {
+        if opts.allow_display_text {
+            fail .MissingDisplayName
+        } else {
+            fail .InvalidCharacter
+        }
+    }
+
+    // Ensure raw byte display names are also valid UTF-8.
+    if has_display && !is_valid_utf8_range(input, disp_s, disp_e) {
+        fail .InvalidCharacter
+    }
+
+    validate_local_part_range(input, local_s, local_e, opts)?
+    validate_domain_range(input, dom_s, dom_e, opts)?
+
+    EmailParts {
+        local_start: local_s,
+        local_end: local_e,
+        domain_start: dom_s,
+        domain_end: dom_e,
+        display_start: if has_display { disp_s } else { 0u64 },
+        display_end: if has_display { disp_e } else { 0u64 },
+        has_display: has_display,
+    }
+}
+
+/// Validates and parses an email address from raw UTF-8 bytes with custom [[Options]]
+/// and zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@overflow(wrap)
+pub fn parse_bytes_with_options(input: [u8], opts: Options) -> EmailParts fails { EmailError } {
+    let n: u64 = input.len()
+    if n == 0u64 {
+        fail .MissingSeparator
+    }
+
+    // Single-pass pure-ASCII dot-atom + LDH fast path.
+    // Soundness: handles only inputs whose bytes before '@' are pure ASCII dot-atom-text
+    // (no '<', '"', ' ', '@', non-ASCII) and whose bytes after '@' are pure ASCII LDH labels
+    // (no '<', '@', '[', ']', non-ASCII). Every other input falls through to `parse_bytes_slow`
+    // so error precedence is 100% identical to `email_address 0.3.1`.
+    if ATEXT_LUT[input[0u64].to_u64()] == 1u8 {
+        let i: u64 = 1u64
+        while i < n {
+            let cls: u8 = ATEXT_LUT[input[i].to_u64()]
+            if cls == 1u8 {
+                i += 1u64
+            } else if cls == 2u8 {
+                if input[i - 1u64] == 0x2Eu8 {
+                    break
+                }
+                i += 1u64
+            } else {
+                break
+            }
+        }
+        if i < n
+            && input[i] == 0x40u8
+            && input[i - 1u64] != 0x2Eu8
+            && (i <= LOCAL_PART_MAX_LENGTH || opts.allow_long_local_parts)
+        {
+            let at: u64 = i
+            let dom_start: u64 = at + 1u64
+            let dom_len: u64 = n - dom_start
+            if dom_len > 0u64 && dom_len <= DOMAIN_MAX_LENGTH {
+                let d: u64 = dom_start
+                let sub_domains: u64 = 0u64
+                let fast_ok: bool = true
+                while d < n {
+                    let ls: u64 = d
+                    if LDH_LUT[input[d].to_u64()] != 0u8 {
+                        fast_ok = false
+                        break
+                    }
+                    d += 1u64
+                    while d < n {
+                        let lc: u8 = LDH_LUT[input[d].to_u64()]
+                        if lc <= 1u8 {
+                            d += 1u64
+                        } else {
+                            break
+                        }
+                    }
+                    let llen: u64 = d - ls
+                    if llen > SUB_DOMAIN_MAX_LENGTH || LDH_LUT[input[d - 1u64].to_u64()] != 0u8 {
+                        fast_ok = false
+                        break
+                    }
+                    sub_domains += 1u64
+                    if d == n {
+                        break
+                    }
+                    if input[d] != 0x2Eu8 {
+                        fast_ok = false
+                        break
+                    }
+                    d += 1u64
+                    if d == n {
+                        fast_ok = false
+                        break
+                    }
+                }
+                if fast_ok {
+                    if sub_domains < opts.minimum_sub_domains {
+                        fail .DomainTooFew
+                    }
+                    return EmailParts {
+                        local_start: 0u64,
+                        local_end: at,
+                        domain_start: dom_start,
+                        domain_end: n,
+                        display_start: 0u64,
+                        display_end: 0u64,
+                        has_display: false,
+                    }
+                }
+            }
+        }
+    }
+
+    parse_bytes_slow(input, opts)?
+}
+
+/// Validates and parses an email address from raw UTF-8 bytes using default [[Options]]
+/// with zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@inline
+pub fn parse_bytes(input: [u8]) -> EmailParts fails { EmailError } {
+    parse_bytes_with_options(input, Options.default())?
+}
+
+/// Validates and parses `input[start..end]` with custom [[Options]] and zero heap allocations.
+/// Returned [[EmailParts]] offsets are relative to `input[start..end]` (starting at `0`).
+@inline
+pub fn parse_bytes_range_with_options(
+    input: [u8],
+    start: u64,
+    end: u64,
+    opts: Options,
+) -> EmailParts fails { EmailError }
+    requires start <= end && end <= input.len()
+{
+    parse_bytes_with_options(input[start..end], opts)?
+}
+
+/// Returns `true` iff `input` is a valid email address under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid_bytes(input: [u8]) -> bool {
+    (try parse_bytes_with_options(input, Options.default())).is_ok()
+}
+
+/// Returns `true` iff `input` is a valid email address under custom [[Options]] (zero allocs).
+@inline
+pub fn is_valid_bytes_with_options(input: [u8], opts: Options) -> bool {
+    (try parse_bytes_with_options(input, opts)).is_ok()
+}
+
+/// Returns `true` iff `input` is a valid `local-part` under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid_local_part_bytes(input: [u8]) -> bool {
+    (try validate_local_part_range(input, 0u64, input.len(), Options.default())).is_ok()
+}
+
+/// Returns `true` iff `input` is a valid `local-part` under custom [[Options]] (zero allocs).
+@inline
+pub fn is_valid_local_part_bytes_with_options(input: [u8], opts: Options) -> bool {
+    (try validate_local_part_range(input, 0u64, input.len(), opts)).is_ok()
+}
+
+/// Returns `true` iff `input` is a valid `domain` under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid_domain_bytes(input: [u8]) -> bool {
+    (try validate_domain_range(input, 0u64, input.len(), Options.default())).is_ok()
+}
+
+/// Returns `true` iff `input` is a valid `domain` under custom [[Options]] (zero allocs).
+@inline
+pub fn is_valid_domain_bytes_with_options(input: [u8], opts: Options) -> bool {
+    (try validate_domain_range(input, 0u64, input.len(), opts)).is_ok()
+}
+
+/// Returns `true` iff `s` is a valid email address under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid(s: str) -> bool {
+    is_valid_bytes(s)
+}
+
+/// Returns `true` iff `s` is a valid email address under custom [[Options]] (zero allocs).
+@inline
+pub fn is_valid_with_options(s: str, opts: Options) -> bool {
+    is_valid_bytes_with_options(s, opts)
+}
+
+/// Returns `true` iff `part` is a valid `local-part` under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid_local_part(part: str) -> bool {
+    is_valid_local_part_bytes(part)
+}
+
+/// Returns `true` iff `part` is a valid `domain` under default [[Options]] (zero allocs).
+@inline
+pub fn is_valid_domain(part: str) -> bool {
+    is_valid_domain_bytes(part)
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Allocation `mailto:` URI Formatter
+// ---------------------------------------------------------------------------
+
+/// Computes the exact byte length of `"mailto:"` + URI-encoded `raw`.
+@inline
+@overflow(wrap)
+pub fn uri_encoded_len(raw: [u8]) -> u64 {
+    let total: u64 = 7u64 // "mailto:"
+    let i: u64 = 0u64
+    let n: u64 = raw.len()
+    while i < n {
+        if URI_RESERVED_LUT[raw[i].to_u64()] != 0u8 {
+            total += 3u64
+        } else {
+            total += 1u64
+        }
+        i += 1u64
+    }
+    total
+}
+
+/// Formats `raw` as a `"mailto:..."` URI directly into `dst` with zero heap allocations,
+/// percent-encoding the exact 18 URI reserved bytes from `email_address 0.3.1` (`!#$%&'()*+,/:;=?[]`).
+/// Returns the number of bytes written, or fails with [[FormatError]] if `dst` is too small.
+@overflow(wrap)
+pub fn format_uri_bytes_into(raw: [u8], mut dst: [u8]) -> u64 fails { FormatError } {
+    let needed: u64 = uri_encoded_len(raw)
+    if dst.len() < needed {
+        fail FormatError.new(needed, dst.len())
+    }
+    // Write "mailto:"
+    dst[0u64] = 0x6Du8 // 'm'
+    dst[1u64] = 0x61u8 // 'a'
+    dst[2u64] = 0x69u8 // 'i'
+    dst[3u64] = 0x6Cu8 // 'l'
+    dst[4u64] = 0x74u8 // 't'
+    dst[5u64] = 0x6Fu8 // 'o'
+    dst[6u64] = 0x3Au8 // ':'
+    let out: u64 = 7u64
+    let i: u64 = 0u64
+    let n: u64 = raw.len()
+    while i < n {
+        let b: u8 = raw[i]
+        if URI_RESERVED_LUT[b.to_u64()] != 0u8 {
+            dst[out] = 0x25u8 // '%'
+            dst[out + 1u64] = HEX_UPPER[((b >> 4u8) & 0x0Fu8).to_u64()]
+            dst[out + 2u64] = HEX_UPPER[(b & 0x0Fu8).to_u64()]
+            out += 3u64
+        } else {
+            dst[out] = b
+            out += 1u64
+        }
+        i += 1u64
+    }
+    out
+}

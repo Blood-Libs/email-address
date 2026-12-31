@@ -1,0 +1,162 @@
+/// Zero-allocation strict IPv4 and IPv6 address literal validators matching
+/// Rust's `core::net::{Ipv4Addr, Ipv6Addr}` (`RFC 4291` / `RFC 5321 §4.1.3`)
+/// as used by `email_address 0.3.1` for domain literals (`[127.0.0.1]`,
+/// `[2001:db8::1]`, `[IPv6:2001:db8::1]`).
+namespace email_address
+
+/// Returns `true` iff `b[start..end]` is a strict canonical IPv4 dotted-quad
+/// (`0..=255`, 4 octets separated by `.`, no leading zeros except `"0"` itself).
+@inline
+priv fn is_valid_ipv4_range(b: [u8], start: u64, end: u64) -> bool
+    requires start <= end && end <= b.len()
+{
+    let i: u64 = start
+    let octets: u64 = 0u64
+    while octets < 4u64 {
+        if i >= end {
+            return false
+        }
+        let d0: u8 = b[i]
+        if d0 < 0x30u8 || d0 > 0x39u8 {
+            return false
+        }
+        let val: u64 = (d0 - 0x30u8).to_u64()
+        i += 1u64
+        if i < end && b[i] >= 0x30u8 && b[i] <= 0x39u8 {
+            // Leading zero with extra digits (e.g. "01", "00") is rejected by Rust Ipv4Addr.
+            if val == 0u64 {
+                return false
+            }
+            val = val * 10u64 + (b[i] - 0x30u8).to_u64()
+            i += 1u64
+            if i < end && b[i] >= 0x30u8 && b[i] <= 0x39u8 {
+                val = val * 10u64 + (b[i] - 0x30u8).to_u64()
+                i += 1u64
+                if val > 255u64 {
+                    return false
+                }
+            }
+        }
+        octets += 1u64
+        if octets < 4u64 {
+            if i >= end || b[i] != 0x2Eu8 {
+                return false
+            }
+            i += 1u64
+        }
+    }
+    i == end
+}
+
+/// Returns `true` iff `b[start..end]` is a strict RFC 4291 IPv6 address
+/// matching Rust's `core::net::Ipv6Addr::from_str` (supports `::` compression
+/// of at least 1 group and IPv4-embedded trailing addresses such as `::ffff:127.0.0.1`).
+@inline
+priv fn is_valid_ipv6_range(b: [u8], start: u64, end: u64) -> bool
+    requires start <= end && end <= b.len()
+{
+    if start >= end {
+        return false
+    }
+    let i: u64 = start
+    let groups: u64 = 0u64
+    let seen_double_colon: bool = false
+
+    // Leading ':' is only valid as "::"
+    if b[i] == 0x3Au8 {
+        if i + 1u64 >= end || b[i + 1u64] != 0x3Au8 {
+            return false
+        }
+        seen_double_colon = true
+        i += 2u64
+        if i == end {
+            return true
+        }
+    }
+
+    while i < end {
+        if groups >= 8u64 {
+            return false
+        }
+        let seg_start: u64 = i
+        let digits: u64 = 0u64
+        let is_ipv4_tail: bool = false
+        while i < end {
+            let ch: u8 = b[i]
+            if HEX_LUT[ch.to_u64()] != 255u8 {
+                digits += 1u64
+                i += 1u64
+                if digits > 4u64 {
+                    return false
+                }
+            } else if ch == 0x2Eu8 {
+                // '.' encountered: remainder from seg_start..end must be a valid IPv4 address.
+                is_ipv4_tail = true
+                break
+            } else {
+                break
+            }
+        }
+
+        if is_ipv4_tail {
+            if !is_valid_ipv4_range(b, seg_start, end) {
+                return false
+            }
+            groups += 2u64
+            i = end
+            break
+        }
+
+        if digits == 0u64 {
+            return false
+        }
+        groups += 1u64
+
+        if i == end {
+            break
+        }
+        if b[i] != 0x3Au8 {
+            return false
+        }
+        i += 1u64
+        if i == end {
+            // Trailing single ':' is invalid.
+            return false
+        }
+        if b[i] == 0x3Au8 {
+            if seen_double_colon {
+                return false
+            }
+            seen_double_colon = true
+            i += 1u64
+            if i == end {
+                break
+            }
+        }
+    }
+
+    if seen_double_colon {
+        groups <= 7u64
+    } else {
+        groups == 8u64
+    }
+}
+
+/// Returns `true` iff `b[start..end]` (the interior of `[...]`) is a valid
+/// RFC 5321 IPv4 or IPv6 address literal (with optional ASCII case-insensitive `"IPv6:"` tag).
+@inline
+priv fn is_valid_ip_literal_range(b: [u8], start: u64, end: u64) -> bool
+    requires start <= end && end <= b.len()
+{
+    let len: u64 = end - start
+    if len >= 5u64
+        && ascii_lower_byte(b[start]) == 0x69u8        // 'i'
+        && ascii_lower_byte(b[start + 1u64]) == 0x70u8 // 'p'
+        && ascii_lower_byte(b[start + 2u64]) == 0x76u8 // 'v'
+        && b[start + 3u64] == 0x36u8                   // '6'
+        && b[start + 4u64] == 0x3Au8                   // ':'
+    {
+        return is_valid_ipv6_range(b, start + 5u64, end)
+    }
+    is_valid_ipv4_range(b, start, end) || is_valid_ipv6_range(b, start, end)
+}

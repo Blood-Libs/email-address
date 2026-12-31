@@ -1,0 +1,14 @@
+/// Pure Blood zero-allocation RFC 5321 / RFC 5322 / RFC 6531 email address
+/// validator and parser with full semantic parity against `email_address 0.3.1`
+/// (`EmailAddress`, `EmailParts`, `Options`, `EmailError`, LUT-accelerated
+/// dot-atom / quoted-string / domain-literal IPv4 & IPv6 / display-name /
+/// internationalized UTF-8 validation, case-insensitive domain `Eq`/`Ord`/`Hash`,
+/// and zero-allocation `format_uri_into`).
+/// Zero capabilities (`caps: []`), zero `unsafe`, zero external dependencies,
+/// freestanding `wasm32-unknown-unknown` compatible.
+Package {
+    name: "email_address"
+    version: "0.1.0"
+    src: "."
+    caps: []
+}

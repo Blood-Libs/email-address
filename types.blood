@@ -1,0 +1,396 @@
+/// Core types, RFC length limits, `EmailError`, `FormatError`, `Options`, and
+/// zero-allocation `EmailParts` slice offsets for `email_address`.
+///
+/// Full semantic parity with `email_address 0.3.1` (`johnstonskj/rust-email_address`):
+/// - RFC length limits: `LOCAL_PART_MAX_LENGTH = 64`, `DOMAIN_MAX_LENGTH = 254`,
+///   `SUB_DOMAIN_MAX_LENGTH = 63`.
+/// - All 17 `EmailError` variants matching upstream `errors.rs` discriminants and messages.
+/// - `Options` with identical defaults (`minimum_sub_domains = 0`,
+///   `allow_domain_literal = true`, `allow_display_text = true`,
+///   `allow_long_local_parts = false`) and fluent builder helpers.
+/// - `EmailParts` (`@derive(Copy, Eq, Hash, Show)`) representing parsed offsets
+///   directly over the caller's `[u8]` slice with zero heap allocations.
+namespace email_address
+
+// ---------------------------------------------------------------------------
+// RFC Length Limits (exact parity with `email_address 0.3.1`)
+// ---------------------------------------------------------------------------
+
+/// Maximum byte length of a `local-part` per RFC 5321 §4.5.3.1.1 (unless
+/// `Options.allow_long_local_parts` is enabled).
+pub const LOCAL_PART_MAX_LENGTH: u64 = 64u64
+
+/// Maximum byte length of a `domain` per RFC 3696 Errata 1690 (`email_address 0.3.1`).
+pub const DOMAIN_MAX_LENGTH: u64 = 254u64
+
+/// Maximum byte length of a single DNS `sub-domain` label per RFC 1034 §3.5.
+pub const SUB_DOMAIN_MAX_LENGTH: u64 = 63u64
+
+// ---------------------------------------------------------------------------
+// Error Types (Zero Heap Allocations)
+// ---------------------------------------------------------------------------
+
+/// Error returned when validating or parsing an email address fails.
+///
+/// All 17 variants match `email_address 0.3.1`'s `Error` enum in exact order.
+@derive(Copy, Eq, Hash, Show)
+pub enum EmailError {
+    /// An invalid character (or invalid UTF-8 byte sequence) was found in some component.
+    InvalidCharacter
+    /// The separator character between `local-part` and `domain` (`'@'`).
+    MissingSeparator
+    /// The `local-part` is empty (including `""` or single `"`).
+    LocalPartEmpty
+    /// The `local-part` exceeds `LOCAL_PART_MAX_LENGTH` (64 bytes).
+    LocalPartTooLong
+    /// The `domain` is empty.
+    DomainEmpty
+    /// The `domain` exceeds `DOMAIN_MAX_LENGTH` (254 bytes).
+    DomainTooLong
+    /// A `sub-domain` label within `domain` is empty (leading, trailing, or consecutive `.`).
+    SubDomainEmpty
+    /// A `sub-domain` label within `domain` exceeds `SUB_DOMAIN_MAX_LENGTH` (63 bytes).
+    SubDomainTooLong
+    /// Too few `sub-domain` labels in `domain` relative to `Options.minimum_sub_domains`.
+    DomainTooFew
+    /// Invalid placement of the domain separator (`.`).
+    DomainInvalidSeparator
+    /// The quotes (`"`) around `local-part` are unbalanced.
+    UnbalancedQuotes
+    /// A comment within `local-part` or `domain` was malformed.
+    InvalidComment
+    /// An IPv4 or IPv6 address inside a `domain-literal` (`[...]`) was malformed.
+    InvalidIPAddress
+    /// A `domain-literal` was supplied while `Options.allow_domain_literal` is `false`.
+    UnsupportedDomainLiteral
+    /// A display name was supplied while `Options.allow_display_text` is `false`.
+    UnsupportedDisplayName
+    /// No display name was supplied, but the address starts with `'<'` while display text is allowed.
+    MissingDisplayName
+    /// A display-text address enclosed in `<...>` is missing the terminating `'>'`.
+    MissingEndBracket
+}
+
+/// Stable numeric discriminant (`0..=16`) matching `email_address 0.3.1`'s `Error` order.
+@inline(always)
+pub fn EmailError.code(err: EmailError) -> u64 {
+    match err {
+        .InvalidCharacter => 0u64,
+        .MissingSeparator => 1u64,
+        .LocalPartEmpty => 2u64,
+        .LocalPartTooLong => 3u64,
+        .DomainEmpty => 4u64,
+        .DomainTooLong => 5u64,
+        .SubDomainEmpty => 6u64,
+        .SubDomainTooLong => 7u64,
+        .DomainTooFew => 8u64,
+        .DomainInvalidSeparator => 9u64,
+        .UnbalancedQuotes => 10u64,
+        .InvalidComment => 11u64,
+        .InvalidIPAddress => 12u64,
+        .UnsupportedDomainLiteral => 13u64,
+        .UnsupportedDisplayName => 14u64,
+        .MissingDisplayName => 15u64,
+        .MissingEndBracket => 16u64,
+    }
+}
+
+/// Human-readable error message matching `email_address 0.3.1`'s `Display` implementation.
+pub fn EmailError.to_str(err: EmailError) -> str {
+    match err {
+        .InvalidCharacter => "Invalid character.",
+        .MissingSeparator => "Missing separator character '@'.",
+        .LocalPartEmpty => "Local part is empty.",
+        .LocalPartTooLong => "Local part is too long. Length limit: 64",
+        .DomainEmpty => "Domain is empty.",
+        .DomainTooLong => "Domain is too long. Length limit: 254",
+        .SubDomainEmpty => "A sub-domain is empty.",
+        .SubDomainTooLong => "A sub-domain is too long. Length limit: 63",
+        .DomainTooFew => "Too few parts in the domain",
+        .DomainInvalidSeparator => "Invalid placement of the domain separator '.'",
+        .UnbalancedQuotes => "Quotes around the local-part are unbalanced.",
+        .InvalidComment => "A comment was badly formed.",
+        .InvalidIPAddress => "Invalid IP Address specified for domain.",
+        .UnsupportedDomainLiteral => "Domain literals are not supported.",
+        .UnsupportedDisplayName => "Display names are not supported.",
+        .MissingDisplayName => "Display name was not supplied, but email starts with '<'.",
+        .MissingEndBracket => "Terminating '>' is missing.",
+    }
+}
+
+/// Error returned when a caller-supplied output buffer is too small for zero-alloc formatting.
+@derive(Copy, Eq, Hash, Show)
+pub struct FormatError {
+    pub needed: u64
+    pub available: u64
+}
+
+/// Construct a [[FormatError]].
+@inline(always)
+pub fn FormatError.new(needed: u64, available: u64) -> FormatError {
+    FormatError { needed: needed, available: available }
+}
+
+// ---------------------------------------------------------------------------
+// Parser Options (Exact Parity with `email_address 0.3.1`)
+// ---------------------------------------------------------------------------
+
+/// Configuration options for `parse_bytes_with_options`, `is_valid_bytes_with_options`,
+/// and `EmailAddress.parse_with_options`.
+@derive(Copy, Eq, Hash, Show)
+pub struct Options {
+    /// Minimum number of dot-separated domain labels required (default `0`; set `2` to require a TLD).
+    pub minimum_sub_domains: u64
+    /// Whether `[IPv4]` / `[IPv6:...]` domain literals are accepted (default `true`).
+    pub allow_domain_literal: bool
+    /// Whether `"Display Name <addr@example.com>"` syntax is accepted (default `true`).
+    pub allow_display_text: bool
+    /// Whether local parts exceeding 64 bytes are accepted (default `false`).
+    pub allow_long_local_parts: bool
+}
+
+/// Construct the default [[Options]] matching `email_address 0.3.1`:
+/// `minimum_sub_domains: 0`, `allow_domain_literal: true`,
+/// `allow_display_text: true`, `allow_long_local_parts: false`.
+@inline(always)
+pub fn Options.default() -> Options {
+    Options {
+        minimum_sub_domains: 0u64,
+        allow_domain_literal: true,
+        allow_display_text: true,
+        allow_long_local_parts: false,
+    }
+}
+
+impl std.Default for Options {
+    @inline(always)
+    fn default() -> Self {
+        Options.default()
+    }
+}
+
+/// Set `minimum_sub_domains` to `min`.
+@inline(always)
+pub fn Options.with_minimum_sub_domains(opts: Options, min: u64) -> Options {
+    Options {
+        minimum_sub_domains: min,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Set `minimum_sub_domains` to `0` (allows dotless domains like `simon@localhost`).
+@inline(always)
+pub fn Options.with_no_minimum_sub_domains(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: 0u64,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Set `minimum_sub_domains` to `2`, requiring at least one dot (a TLD) in text domains.
+@inline(always)
+pub fn Options.with_required_tld(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: 2u64,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Enable domain literals (`[127.0.0.1]`, `[IPv6:2001:db8::1]`).
+@inline(always)
+pub fn Options.with_domain_literal(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: true,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Disable domain literals (returns `EmailError.UnsupportedDomainLiteral`).
+@inline(always)
+pub fn Options.without_domain_literal(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: false,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Enable display text (`"Name <user@example.com>"`).
+@inline(always)
+pub fn Options.with_display_text(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: true,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Disable display text (strict bare `addr-spec` only).
+@inline(always)
+pub fn Options.without_display_text(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: false,
+        allow_long_local_parts: opts.allow_long_local_parts,
+    }
+}
+
+/// Allow local parts longer than `LOCAL_PART_MAX_LENGTH` (64 bytes).
+@inline(always)
+pub fn Options.with_long_local_parts(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: true,
+    }
+}
+
+/// Enforce `LOCAL_PART_MAX_LENGTH` (64 bytes) on local parts (the default).
+@inline(always)
+pub fn Options.without_long_local_parts(opts: Options) -> Options {
+    Options {
+        minimum_sub_domains: opts.minimum_sub_domains,
+        allow_domain_literal: opts.allow_domain_literal,
+        allow_display_text: opts.allow_display_text,
+        allow_long_local_parts: false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Alloc Parsed Offsets (`EmailParts`)
+// ---------------------------------------------------------------------------
+
+/// Zero-allocation byte offsets of a validated email address within its source `[u8]` slice.
+///
+/// Invariant for any `EmailParts` returned by `parse_bytes*`:
+/// - `local_start < local_end < domain_start < domain_end <= input.len()`
+/// - `input[local_end] == '@'` (`domain_start == local_end + 1`)
+/// - The bare `addr-spec` (`local@domain`) spans `local_start..domain_end`.
+/// - When `has_display` is `true`, `display_start < display_end` slices the trimmed
+///   display name; when `false`, `display_start == 0 && display_end == 0`.
+@derive(Copy, Eq, Hash, Show)
+pub struct EmailParts {
+    pub local_start: u64
+    pub local_end: u64
+    pub domain_start: u64
+    pub domain_end: u64
+    pub display_start: u64
+    pub display_end: u64
+    pub has_display: bool
+}
+
+/// Byte length of the `local-part`.
+@inline(always)
+pub fn EmailParts.local_len(p: EmailParts) -> u64 {
+    p.local_end - p.local_start
+}
+
+/// Byte length of the `domain`.
+@inline(always)
+pub fn EmailParts.domain_len(p: EmailParts) -> u64 {
+    p.domain_end - p.domain_start
+}
+
+/// Byte length of the trimmed display name (`0` when `has_display` is `false`).
+@inline(always)
+pub fn EmailParts.display_len(p: EmailParts) -> u64 {
+    p.display_end - p.display_start
+}
+
+/// Start byte offset of the bare `local@domain` (`addr-spec`).
+@inline(always)
+pub fn EmailParts.email_start(p: EmailParts) -> u64 {
+    p.local_start
+}
+
+/// End byte offset (exclusive) of the bare `local@domain` (`addr-spec`).
+@inline(always)
+pub fn EmailParts.email_end(p: EmailParts) -> u64 {
+    p.domain_end
+}
+
+/// Byte length of the bare `local@domain` (`addr-spec`).
+@inline(always)
+pub fn EmailParts.email_len(p: EmailParts) -> u64 {
+    p.domain_end - p.local_start
+}
+
+/// Slice the `local-part` bytes from `input` with zero allocation.
+@inline(always)
+pub fn EmailParts.local_bytes(p: EmailParts, input: [u8]) -> [u8]
+    requires p.local_start <= p.local_end && p.local_end <= input.len()
+{
+    input[p.local_start..p.local_end]
+}
+
+/// Slice the `domain` bytes from `input` with zero allocation.
+@inline(always)
+pub fn EmailParts.domain_bytes(p: EmailParts, input: [u8]) -> [u8]
+    requires p.domain_start <= p.domain_end && p.domain_end <= input.len()
+{
+    input[p.domain_start..p.domain_end]
+}
+
+/// Slice the trimmed display-name bytes from `input` with zero allocation (`[]` if absent).
+@inline(always)
+pub fn EmailParts.display_bytes(p: EmailParts, input: [u8]) -> [u8]
+    requires p.display_start <= p.display_end && p.display_end <= input.len()
+{
+    input[p.display_start..p.display_end]
+}
+
+/// Slice the bare `local@domain` bytes from `input` with zero allocation.
+@inline(always)
+pub fn EmailParts.email_bytes(p: EmailParts, input: [u8]) -> [u8]
+    requires p.local_start <= p.domain_end && p.domain_end <= input.len()
+{
+    input[p.local_start..p.domain_end]
+}
+
+/// Borrow the `local-part` from `input` as a zero-copy `view str`.
+@inline(always)
+pub fn EmailParts.local_str(p: EmailParts, input: str) -> view str
+    requires p.local_start <= p.local_end && p.local_end <= input.len()
+        && input.is_char_boundary(p.local_start) && input.is_char_boundary(p.local_end)
+{
+    input[p.local_start..p.local_end]
+}
+
+/// Borrow the `domain` from `input` as a zero-copy `view str`.
+@inline(always)
+pub fn EmailParts.domain_str(p: EmailParts, input: str) -> view str
+    requires p.domain_start <= p.domain_end && p.domain_end <= input.len()
+        && input.is_char_boundary(p.domain_start) && input.is_char_boundary(p.domain_end)
+{
+    input[p.domain_start..p.domain_end]
+}
+
+/// Borrow the trimmed display name from `input` as a zero-copy `view str` (`""` if absent).
+@inline(always)
+pub fn EmailParts.display_str(p: EmailParts, input: str) -> view str
+    requires p.display_start <= p.display_end && p.display_end <= input.len()
+        && input.is_char_boundary(p.display_start) && input.is_char_boundary(p.display_end)
+{
+    input[p.display_start..p.display_end]
+}
+
+/// Borrow the bare `local@domain` from `input` as a zero-copy `view str`.
+@inline(always)
+pub fn EmailParts.email_str(p: EmailParts, input: str) -> view str
+    requires p.local_start <= p.domain_end && p.domain_end <= input.len()
+        && input.is_char_boundary(p.local_start) && input.is_char_boundary(p.domain_end)
+{
+    input[p.local_start..p.domain_end]
+}
