@@ -135,6 +135,27 @@ assert std.text.from_utf8_slice(buf[0u64..n])? == "mailto:alice%2Btag@Example.CO
 - Optional Rust ecosystem feature adapters (`serde`, `sqlx`, `diesel`, `utoipa`,
   `zeroize`) are intentionally omitted to keep `email_address` dependency-free (`std` only).
 
+<!-- blood-libs:benchmarks:start -->
+## Benchmarks (Blood `v0.0.26` / pkg `v0.1.0` vs Rust `1.101`)
+
+Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/`wasm-ld` 18.1.3, `rustc 1.101.0`, Node.js v22.24.0 V8, `wasm-opt` 108, `gzip -9 -n`) against `email_address` 0.3.1 using identical fixtures, identical FNV-1a 64-bit output checksums (`13729145421249698461`), ABBA interleaving, and `5×` liveness gates. Full harness and all 280 libraries: [`Blood-Libs/benchmarks`](https://github.com/Blood-Libs/benchmarks).
+
+**Workload:** 276-email-address Benchmark Workload (RFC 5321/5322/6531 Email Validation & Component Parsing)
+
+| Metric | Blood `v0.0.26` (`0 unsafe`) | Rust `1.101` (`lto=fat`) | Comparison |
+|---|---:|---:|---|
+| **Native x86_64 speed** (median, 15 ABBA) | 0.779 ms/call | 2.418 ms/call | **Blood 3.10× faster** |
+| **Native Peak RSS** (`/usr/bin/time -v`) | 1884 KiB | 2184 KiB | -14% |
+| **Native ELF binary** (stripped release) | 155.7 KiB | 310.9 KiB | -50% |
+| **Release build time** (cold) | 2.0s | 2.2s | 1.1× faster Blood build |
+| **WASM32 speed** (Node V8, 0 host imports) | 0.956 ms/call | 3.794 ms/call | **Blood 3.97× faster** |
+| **WASM32 `speed` size** (raw / `gzip -9 -n`) | 14.9 KiB / **7.1 KiB** | 40.7 KiB / 17.5 KiB | -60% gzip |
+| **WASM32 `size + wasm-opt -Oz`** (raw / gz) | 12.2 KiB / **6.7 KiB** | 36.4 KiB / 17.4 KiB | -61% gzip |
+| **Native LLVM test suite** (`--engine native`) | `ok listed=0 picked=74 executed=74 passed=74 failed=0 skipped=0 refused=0` (0.91s) | — | 0 failed, 0 refused |
+
+> **Honest note:** **Blood is 3.10× faster natively** (`0.779 ms` vs `2.418 ms`) and **Blood is 3.97× faster in WASM32** (-61% `Oz` gz), with `0 unsafe`, `caps: []`, -50% native ELF, and -14% Peak RSS.
+<!-- blood-libs:benchmarks:end -->
+
 ## Credits & License
 
 - Licensed under the **MIT License** (see [`LICENSE`](LICENSE)).
