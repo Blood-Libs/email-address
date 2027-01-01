@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>email-address | Blood-Libs Pure Blood Library</title>
+  <meta name="description" content="email-address (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator &amp; parser: 4x 256B LUTs, single-p">
+  <link rel="canonical" href="https://blood-libs.github.io/email-address/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blood-Libs">
+  <meta property="og:title" content="email-address | Blood-Libs Pure Blood Library">
+  <meta property="og:description" content="email-address (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator &amp; parser: 4x 256B LUTs, single-p">
+  <meta property="og:url" content="https://blood-libs.github.io/email-address/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="email-address | Blood-Libs Pure Blood Library">
+  <meta name="twitter:description" content="email-address (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator &amp; parser: 4x 256B LUTs, single-p">
+  <script>(function(){try{var t=localStorage.getItem("blood-libs-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "email-address", "description": "Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator & parser: 4x 256B LUTs, single-pass dot-atom fast path, IPv4/IPv6 domain literals, @budget(max_heap_allocs: 0) & 100% email_address 0.3.1 parity", "version": "v0.1.0", "programmingLanguage": "Blood", "codeRepository": "https://github.com/Blood-Libs/email-address", "url": "https://blood-libs.github.io/email-address/", "license": "https://opensource.org/licenses/MIT", "keywords": ["blood", "blood-lang", "email", "parser", "rfc5322", "validation", "wasm32", "zero-alloc", "zero-unsafe"], "dateModified": "2026-12-31"}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a class="brand" href="../"><svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161513"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 1 1 7.5 17.5 Z" fill="#9E1B24"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 0 1 16 26.3 Z" fill="#C9333E"/><path d="M16 11 L20 17.2 A4.2 4.2 0 0 1 16 21.8 Z" fill="#F7F6F3" fill-opacity="0.22"/></svg><span>Blood-Libs</span></a>
+        <span class="crumb-sep" aria-hidden="true">/</span><span class="crumb-current">email-address</span>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#install">Install</a><a href="#benchmarks">Benchmarks</a><a href="#documentation">Docs</a><a href="#api">API</a><a href="#changelog">Changelog</a><a href="https://github.com/Blood-Libs/email-address" rel="noopener">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to dark theme">
+          <span class="theme-label">Dark</span>
+        </button>
+        <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    
+    <section class="masthead">
+      <div class="container">
+        <h1>email-address</h1>
+        <p class="masthead-sub">Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator &amp; parser: 4x 256B LUTs, single-pass dot-atom fast path, IPv4/IPv6 domain literals, @budget(max_heap_allocs: 0) &amp; 100% email_address 0.3.1 parity</p>
+        <div class="meta-line"><span>Version <strong class="mono">v0.1.0</strong></span><span>License <strong>MIT</strong></span><span>Purity <strong class="mono">caps: []</strong>, 0 unsafe</span><span>Target <strong class="mono">wasm32-unknown-unknown</strong></span><span>Tests <strong class="tnum">74/74 native passed</strong> (0.91s)</span><span>Upstream <strong>email_address 0.3.1</strong></span></div>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Blood-Libs/email-address" rel="noopener">View source on GitHub</a>
+          <a class="btn-quiet" href="https://github.com/Blood-Libs/email-address/releases/tag/v0.1.0" rel="noopener">Release v0.1.0</a>
+          <a class="btn-quiet" href="../benchmarks/">All benchmarks</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section class="section" id="install">
+        <h2>Install</h2>
+        <p class="section-lead">Requires Blood <span class="mono">v0.0.26</span>. Core library declares <span class="mono">caps: []</span> and uses zero <span class="mono">unsafe</span> blocks.</p>
+        <div class="install-grid">
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">CLI (blood pkg add)</span>
+              <button type="button" class="copy-btn" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+            </div>
+            <pre><code id="install-cmd"><span class="tok-kw">blood</span> <span class="tok-kw">pkg</span> <span class="tok-kw">add</span> github:Blood-Libs/email-address@v0.1.0 --name email_address</code></pre>
+          </div>
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">package.blood</span>
+              <button type="button" class="copy-btn" data-copy="pkg-blood-snip" aria-label="Copy package.blood snippet">Copy</button>
+            </div>
+            <pre><code id="pkg-blood-snip"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [<span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;email_address&quot;</span>, caps: [] }]
+    caps: []
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      
+        <section class="section" id="benchmarks">
+          <h2>Benchmarks vs Rust 1.101</h2>
+          <p class="section-lead">Measured on AMD Ryzen 9 9950X3D (Ubuntu 24.04, Blood v0.0.26, rustc 1.101.0) with deterministic fixtures and exact FNV-1a parity checksums. Full suite in <a href="../benchmarks/">Blood-Libs Benchmarks</a>.</p>
+          <div class="bench-grid">
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native x86_64 latency</span>
+                <span class="bench-verdict is-blood">Blood 3.10x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:32.2%"></div></div><span class="bar-val">0.779 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2.418 ms</span></div>
+              <p class="bench-note">43 iters per sample, 15 ABBA rounds, lower is faster.</p>
+            </div>
+            
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">WASM32 freestanding (Node v22 V8)</span>
+                <span class="bench-verdict is-blood">Blood 3.97x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:25.2%"></div></div><span class="bar-val">0.956 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">3.794 ms</span></div>
+              <p class="bench-note">36 iters per sample, 0 host imports, lower is faster.</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native ELF binary size</span>
+                <span class="bench-verdict is-blood">-50% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:50.1%"></div></div><span class="bar-val">155.7 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">310.9 KiB</span></div>
+              <p class="bench-note">WASM Oz gzip: <strong>6.7 KiB</strong> vs Rust 17.4 KiB (-61%)</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native peak RSS</span>
+                <span class="bench-verdict is-blood">-14% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:86.3%"></div></div><span class="bar-val">1884 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2184 KiB</span></div>
+              <p class="bench-note">Measured with default overflow traps enabled in Blood.</p>
+            </div>
+          </div>
+          
+          <div class="verify-box">
+            <div><span class="verify-label">Fixture size</span><span class="verify-val">240263 bytes</span></div>
+            <div><span class="verify-label">FNV-1a parity checksum</span><span class="verify-val">13729145421249698461</span></div>
+            <div><span class="verify-label">5x liveness scaling</span><span class="verify-val">Blood 5.09x / Rust 5.04x</span></div>
+            <div style="grid-column: 1 / -1;"><span class="verify-label">Fixture SHA-256</span><span class="verify-val">134afcd1a19867aaaa8ec83897acc74f55d3fc3ceb2822183e391dcb6bab42be</span></div>
+          </div>
+          <div class="caveat-box"><strong>Methodology note</strong><p><strong>Blood is 3.10× faster natively</strong> (<code>0.779 ms</code> vs <code>2.418 ms</code>) and <strong>Blood is 3.97× faster in WASM32</strong> (-61% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -50% native ELF, and -14% Peak RSS.</p></div>
+        </section>
+
+      <section class="section" id="documentation">
+        <h2>Documentation</h2>
+        <div class="prose"><p>Clean-room, zero-allocation <strong>RFC 5321 / RFC 5322 / RFC 6531 email address validator and parser</strong> in pure <strong>Blood <code>v0.0.26</code></strong> with full semantic parity against Rust <a href="https://crates.io/crates/email_address/0.3.1" rel="noopener"><code>email_address 0.3.1</code></a> (<a href="https://github.com/johnstonskj/rust-email_address" rel="noopener"><code>johnstonskj/rust-email_address</code></a>, 144.4M+ downloads, <code>MIT OR Apache-2.0</code>).</p>
+<h2 id="doc-capabilities-scope">Capabilities &amp; Scope<a class="heading-anchor" href="#doc-capabilities-scope" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Zero-Alloc Byte-Slice Parser (<code>parser.blood</code>, <code>@budget(max_heap_allocs: 0)</code>):</strong></li><li><code>EmailParts</code> (<code>@derive(Copy, Eq, Hash, Show)</code>) stores exact byte offsets <code>(local_start, local_end, domain_start, domain_end, display_start, display_end, has_display)</code> directly over the caller&#x27;s <code>[u8]</code> slice with zero heap allocations.</li><li><code>parse_bytes</code>, <code>parse_bytes_with_options</code>, <code>parse_bytes_range_with_options</code>, <code>is_valid_bytes</code>, <code>is_valid_bytes_with_options</code>, <code>is_valid_local_part_bytes</code>, <code>is_valid_local_part_bytes_with_options</code>, <code>is_valid_domain_bytes</code>, <code>is_valid_domain_bytes_with_options</code>, plus <code>str</code> convenience wrappers (<code>is_valid</code>, <code>is_valid_with_options</code>, <code>is_valid_local_part</code>, <code>is_valid_domain</code>).</li><li>Single-pass pure-ASCII <code>dot-atom@ldh-domain</code> fast path over 256-byte static LUTs (<code>ATEXT_LUT</code>, <code>QTEXT_LUT</code>, <code>LDH_LUT</code>, <code>DTEXT_LUT</code>), falling back cleanly to the exact general path for quoted strings, display names, IPv4/IPv6 literals, RFC 6531 UTF-8, and full upstream error precedence.</li><li><strong>Strict IPv4 &amp; IPv6 Domain Literals (<code>ip.blood</code>):</strong></li><li>Validates <code>[127.0.0.1]</code>, <code>[2001:db8::1]</code>, <code>[2001:dB8:0:0:0:0:0:1]</code>, <code>[::fffF:127.0.0.1]</code>, <code>[IPv6:2001:db8::1]</code>, and <code>[ipv6:::1]</code> with zero allocations and exact <code>core::net::{Ipv4Addr, Ipv6Addr}</code> parity (rejecting leading zeros in IPv4 octets, zero-group <code>::</code> compression, duplicate <code>::</code>, non-hex digits, and <code>IPv6:</code> tags on IPv4 addresses).</li><li><strong>Ergonomic Owned <code>EmailAddress</code> (<code>email.blood</code>):</strong></li><li><code>EmailAddress.parse</code>, <code>EmailAddress.parse_with_options</code>, <code>EmailAddress.new_unchecked</code>, and O(1) zero-copy <code>view str</code> accessors (<code>local_part</code>, <code>domain</code>, <code>display_part</code>, <code>display_name</code>, <code>email</code>, <code>as_str</code>, <code>parts</code>).</li><li><code>to_uri</code> (<code>mailto:...</code> with RFC 3986 percent-encoding of the exact 18 reserved ASCII characters), zero-allocation <code>format_uri_into(mut buf)</code>, <code>to_display(name)</code>, and <code>to_display_string()</code>.</li><li>RFC 5321 §2.4 <code>Eq</code>, <code>Ord</code>, <code>Hash</code>, and <code>Show</code> implementations: case-sensitive <code>local-part</code>, ASCII case-insensitive <code>domain</code>, zero heap allocations.</li><li><strong>Full <code>Options</code> &amp; 17-Variant <code>EmailError</code> Parity (<code>types.blood</code>):</strong></li><li><code>Options</code> defaults: <code>minimum_sub_domains = 0</code>, <code>allow_domain_literal = true</code>, <code>allow_display_text = true</code>, <code>allow_long_local_parts = false</code>, with fluent builders (<code>with_minimum_sub_domains</code>, <code>with_no_minimum_sub_domains</code>, <code>with_required_tld</code>, <code>with_domain_literal</code>, <code>without_domain_literal</code>, <code>with_display_text</code>, <code>without_display_text</code>, <code>with_long_local_parts</code>, <code>without_long_local_parts</code>).</li><li>All 17 <code>EmailError</code> variants (<code>InvalidCharacter</code> .. <code>MissingEndBracket</code>) with stable <code>.code()</code> discriminants (<code>0..=16</code>) and <code>.to_str()</code> descriptions.</li></ul>
+<h2 id="doc-design-highlights">Design Highlights<a class="heading-anchor" href="#doc-design-highlights" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Pure &amp; freestanding:</strong> <code>caps: []</code>, <code>0 unsafe</code>, <code>0 extern service</code>, <strong>0 external dependencies</strong> (<code>std</code> only) — compiles identically on native LLVM, BIR VM, and freestanding <code>wasm32-unknown-unknown</code> (<code>0</code> host imports).</li><li><strong>Proven zero-allocation hot paths (<code>@budget(max_heap_allocs: 0)</code>):</strong> <code>parse_bytes</code>, <code>parse_bytes_with_options</code>, <code>parse_bytes_range_with_options</code>, all <code>is_valid_*_bytes</code> validators, <code>format_uri_bytes_into</code>, and <code>EmailAddress</code> <code>Eq</code>/<code>Ord</code>/<code>Hash</code> all pass <code>@budget(max_heap_allocs: 0)</code> proofs in the Blood BIR VM.</li><li><strong>Verified &amp; fuzz-hardened:</strong> 74 VM BIR tests across <code>email_address_tests.blood</code> and <code>budget_property_tests.blood</code> porting 100% of <code>email_address 0.3.1</code>&#x27;s <code>core_tests.rs</code> and <code>validator_tests.rs</code>, plus 5 <code>@budget(max_heap_allocs: 0)</code> proofs, 4 <code>std.Tape</code> property tests, and 2 zero-trap fuzz suites verifying fast-path/slow-path equivalence.</li></ul>
+<h2 id="doc-installation">Installation<a class="heading-anchor" href="#doc-installation" aria-label="Link to section">#</a></h2>
+<p>Add <code>email_address</code> to your <code>package.blood</code>:</p>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-1" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-1"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [
+        <span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;email_address&quot;</span>, git: <span class="tok-str">&quot;https://github.com/Blood-Libs/email-address&quot;</span>, tag: <span class="tok-str">&quot;v0.1.0&quot;</span>, caps: [] }
+    ]
+    caps: []
+}</code></pre></div>
+<h2 id="doc-quick-start">Quick Start<a class="heading-anchor" href="#doc-quick-start" aria-label="Link to section">#</a></h2>
+<h3 id="doc-zero-alloc-byte-validation-offset-parsing">Zero-Alloc Byte Validation &amp; Offset Parsing<a class="heading-anchor" href="#doc-zero-alloc-byte-validation-offset-parsing" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-2" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-2"><span class="tok-kw">let</span> input: [<span class="tok-type">u8</span>] = <span class="tok-str">&quot;Jane Doe &lt;jane.doe+alerts@sub.example.com&gt;&quot;</span>
+<span class="tok-kw">let</span> parts: email_address.EmailParts = email_address.parse_bytes(input)?
+<span class="tok-kw">assert</span> parts.has_display
+<span class="tok-kw">assert</span> std.bytes.eq(parts.display_bytes(input), <span class="tok-str">&quot;Jane Doe&quot;</span>)
+<span class="tok-kw">assert</span> std.bytes.eq(parts.local_bytes(input), <span class="tok-str">&quot;jane.doe+alerts&quot;</span>)
+<span class="tok-kw">assert</span> std.bytes.eq(parts.domain_bytes(input), <span class="tok-str">&quot;sub.example.com&quot;</span>)
+
+<span class="tok-kw">let</span> strict: email_address.Options = email_address.Options.default().with_required_tld()
+<span class="tok-kw">assert</span> !email_address.is_valid_bytes_with_options(<span class="tok-str">&quot;simon@localhost&quot;</span>, strict)</code></pre></div>
+<h3 id="doc-owned-emailaddress-case-insensitive-domain-equality-mailto-uri">Owned <code>EmailAddress</code>, Case-Insensitive Domain Equality &amp; <code>mailto:</code> URI<a class="heading-anchor" href="#doc-owned-emailaddress-case-insensitive-domain-equality-mailto-uri" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-3" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-3"><span class="tok-kw">let</span> a: email_address.EmailAddress = email_address.EmailAddress.parse(<span class="tok-str">&quot;alice+tag@Example.COM&quot;</span>)?
+<span class="tok-kw">let</span> b: email_address.EmailAddress = email_address.EmailAddress.parse(<span class="tok-str">&quot;alice+tag@example.com&quot;</span>)?
+<span class="tok-kw">assert</span> a == b
+<span class="tok-kw">assert</span> a.local_part() == <span class="tok-str">&quot;alice+tag&quot;</span>
+<span class="tok-kw">assert</span> a.domain() == <span class="tok-str">&quot;Example.COM&quot;</span>
+<span class="tok-kw">assert</span> a.to_uri() == <span class="tok-str">&quot;mailto:alice%2Btag@Example.COM&quot;</span>
+<span class="tok-kw">assert</span> a.to_display(<span class="tok-str">&quot;Alice&quot;</span>) == <span class="tok-str">&quot;Alice &lt;alice+tag@Example.COM&gt;&quot;</span>
+
+<span class="tok-kw">let</span> buf: [<span class="tok-type">u8</span>; <span class="tok-num">64</span>] = [<span class="tok-num">0u8</span>; <span class="tok-num">64</span>]
+<span class="tok-kw">let</span> n: <span class="tok-type">u64</span> = a.format_uri_into(<span class="tok-kw">mut</span> buf)?
+<span class="tok-kw">assert</span> std.text.from_utf8_slice(buf[<span class="tok-num">0u64</span>..n])? == <span class="tok-str">&quot;mailto:alice%2Btag@Example.COM&quot;</span></code></pre></div>
+<h2 id="doc-parity-coverage-vs-upstream-email-address-031">Parity &amp; Coverage vs Upstream <code>email_address 0.3.1</code><a class="heading-anchor" href="#doc-parity-coverage-vs-upstream-email-address-031" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Capability</th><th>Upstream <code>email_address 0.3.1</code></th><th><code>email_address</code> <code>v0.1.0</code></th></tr></thead><tbody><tr><td><code>dot-atom-text</code> &amp; <code>quoted-string</code> local-part validation</td><td>Yes</td><td>Yes (LUT-accelerated, zero-alloc)</td></tr><tr><td>Local-part 64 B / label 63 B / domain 254 B limits</td><td>Yes</td><td>Yes (exact byte lengths + <code>allow_long_local_parts</code>)</td></tr><tr><td>DNS text domain LDH labels + <code>minimum_sub_domains</code></td><td>Yes</td><td>Yes (exact error precedence)</td></tr><tr><td>IPv4 &amp; IPv6 domain literals (<code>[127.0.0.1]</code>, <code>[IPv6:...]</code>)</td><td>Yes</td><td>Yes (strict RFC 4291 / <code>core::net</code> parity)</td></tr><tr><td>Display names (<code>&quot;Name &lt;addr&gt;&quot;</code>, Unicode trim, PR #53)</td><td>Yes</td><td>Yes (<code>display_part()</code> + <code>display_name() -&gt; Option</code>)</td></tr><tr><td>RFC 6531 internationalized UTF-8 local parts &amp; IDN labels</td><td>Yes</td><td>Yes (<code>std.text.is_alphanumeric</code> + strict UTF-8)</td></tr><tr><td>All 17 <code>Error</code> variants &amp; <code>Options</code> fluent builders</td><td>Yes</td><td>Yes (<code>.code()</code> + <code>.to_str()</code>)</td></tr><tr><td>Case-sensitive local / case-insensitive domain <code>Eq</code>/<code>Ord</code>/<code>Hash</code></td><td>Yes</td><td>Yes (zero-alloc)</td></tr><tr><td><code>to_uri()</code> (<code>mailto:</code> percent-encoding) &amp; <code>to_display()</code></td><td>Yes</td><td>Yes (<code>+</code> zero-alloc <code>format_uri_into</code> &amp; <code>to_display_string</code>)</td></tr><tr><td>Zero-allocation offset parser (<code>parse_bytes*</code> -&gt; <code>EmailParts</code>)</td><td>No (allocates <code>String</code>)</td><td>Yes (<code>@budget(max_heap_allocs: 0)</code>)</td></tr><tr><td><code>serde</code> / <code>sqlx</code> / <code>diesel</code> / <code>utoipa</code> / <code>zeroize</code> integrations</td><td>Optional features</td><td>Out of scope (pure core, zero external deps)</td></tr></tbody></table></div>
+<h2 id="doc-known-limitations">Known Limitations<a class="heading-anchor" href="#doc-known-limitations" aria-label="Link to section">#</a></h2>
+<ul><li>Matching upstream <code>email_address 0.3.1</code>, RFC 5322 comments <code>(comment)</code> and folding whitespace (<code>CRLF WSP</code>) inside headers are not parsed; <code>EmailError.InvalidComment</code>, <code>EmailError.UnbalancedQuotes</code>, and <code>EmailError.DomainInvalidSeparator</code> are preserved in the error enum for full upstream API parity.</li><li>Optional Rust ecosystem feature adapters (<code>serde</code>, <code>sqlx</code>, <code>diesel</code>, <code>utoipa</code>, <code>zeroize</code>) are intentionally omitted to keep <code>email_address</code> dependency-free (<code>std</code> only).</li></ul>
+<h2 id="doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101">Benchmarks (Blood <code>v0.0.26</code> / pkg <code>v0.1.0</code> vs Rust <code>1.101</code>)<a class="heading-anchor" href="#doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101" aria-label="Link to section">#</a></h2>
+<p>Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/<code>wasm-ld</code> 18.1.3, <code>rustc 1.101.0</code>, Node.js v22.24.0 V8, <code>wasm-opt</code> 108, <code>gzip -9 -n</code>) against <code>email_address</code> 0.3.1 using identical fixtures, identical FNV-1a 64-bit output checksums (<code>13729145421249698461</code>), ABBA interleaving, and <code>5×</code> liveness gates. Full harness and all 280 libraries: <a href="../benchmarks/"><code>Blood-Libs/benchmarks</code></a>.</p>
+<p><strong>Workload:</strong> 276-email-address Benchmark Workload (RFC 5321/5322/6531 Email Validation &amp; Component Parsing)</p>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Blood <code>v0.0.26</code> (<code>0 unsafe</code>)</th><th class="num">Rust <code>1.101</code> (<code>lto=fat</code>)</th><th>Comparison</th></tr></thead><tbody><tr><td><strong>Native x86_64 speed</strong> (median, 15 ABBA)</td><td class="num">0.779 ms/call</td><td class="num">2.418 ms/call</td><td><strong>Blood 3.10× faster</strong></td></tr><tr><td><strong>Native Peak RSS</strong> (<code>/usr/bin/time -v</code>)</td><td class="num">1884 KiB</td><td class="num">2184 KiB</td><td>-14%</td></tr><tr><td><strong>Native ELF binary</strong> (stripped release)</td><td class="num">155.7 KiB</td><td class="num">310.9 KiB</td><td>-50%</td></tr><tr><td><strong>Release build time</strong> (cold)</td><td class="num">2.0s</td><td class="num">2.2s</td><td>1.1× faster Blood build</td></tr><tr><td><strong>WASM32 speed</strong> (Node V8, 0 host imports)</td><td class="num">0.956 ms/call</td><td class="num">3.794 ms/call</td><td><strong>Blood 3.97× faster</strong></td></tr><tr><td><strong>WASM32 <code>speed</code> size</strong> (raw / <code>gzip -9 -n</code>)</td><td class="num">14.9 KiB / <strong>7.1 KiB</strong></td><td class="num">40.7 KiB / 17.5 KiB</td><td>-60% gzip</td></tr><tr><td><strong>WASM32 <code>size + wasm-opt -Oz</code></strong> (raw / gz)</td><td class="num">12.2 KiB / <strong>6.7 KiB</strong></td><td class="num">36.4 KiB / 17.4 KiB</td><td>-61% gzip</td></tr><tr><td><strong>Native LLVM test suite</strong> (<code>--engine native</code>)</td><td class="num"><code>ok listed=0 picked=74 executed=74 passed=74 failed=0 skipped=0 refused=0</code> (0.91s)</td><td class="num">—</td><td>0 failed, 0 refused</td></tr></tbody></table></div>
+<blockquote><p><strong>Honest note:</strong> <strong>Blood is 3.10× faster natively</strong> (<code>0.779 ms</code> vs <code>2.418 ms</code>) and <strong>Blood is 3.97× faster in WASM32</strong> (-61% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -50% native ELF, and -14% Peak RSS.</p></blockquote>
+<h2 id="doc-credits-license">Credits &amp; License<a class="heading-anchor" href="#doc-credits-license" aria-label="Link to section">#</a></h2>
+<ul><li>Licensed under the <strong>MIT License</strong> (see <a href="https://github.com/Blood-Libs/email-address/blob/main/LICENSE" rel="noopener"><code>LICENSE</code></a>).</li><li>Upstream attribution and specification notes are documented in <a href="https://github.com/Blood-Libs/email-address/blob/main/NOTICE.md" rel="noopener"><code>NOTICE.md</code></a>.</li></ul></div>
+      </section>
+
+      
+    <section class="section" id="api">
+      <h2>API &amp; Modules</h2>
+      <p class="section-lead">8 Blood files, 3,066 LOC, 15 public functions, and 12 public types/constants extracted directly from <span class="mono">main</span>.</p>
+      
+      <div class="toolbar">
+        <div class="field field-search">
+          <label for="mod-search">Filter modules and symbols</label>
+          <input id="mod-search" class="input" type="search" placeholder="Search file path, pub fn, struct, enum..." autocomplete="off">
+        </div>
+      </div>
+      <div class="results-bar">
+        <span id="mod-count">Showing 7 of 7 files</span>
+      </div>
+      <div class="module-list" id="mod-list">
+        <details class="module-row" data-search="email.blood  pub struct emailaddress"><summary><span class="mod-file">email.blood</span><span class="mod-meta mod-hide-sm">278 LOC</span><span class="mod-meta mod-hide-sm">1 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> EmailAddress</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/email-address/blob/main/email.blood" rel="noopener">View email.blood on GitHub</a></p></div></details><details class="module-row" data-search="ip.blood  "><summary><span class="mod-file">ip.blood</span><span class="mod-meta mod-hide-sm">162 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Internal or re-export module. Inspect full source on GitHub.</p><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/email-address/blob/main/ip.blood" rel="noopener">View ip.blood on GitHub</a></p></div></details><details class="module-row" data-search="lut.blood  pub const atext_lut pub const qtext_lut pub const ldh_lut pub const dtext_lut"><summary><span class="mod-file">lut.blood</span><span class="mod-meta mod-hide-sm">199 LOC</span><span class="mod-meta mod-hide-sm">4 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> ATEXT_LUT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> QTEXT_LUT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LDH_LUT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> DTEXT_LUT</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/email-address/blob/main/lut.blood" rel="noopener">View lut.blood on GitHub</a></p></div></details><details class="module-row" data-search="parser.blood pub fn parse_bytes_with_options(input: [u8], opts: options) -&gt; emailparts fails pub fn parse_bytes(input: [u8]) -&gt; emailparts fails pub fn parse_bytes_range_with_options( input: [u8], start: u64, end: u64, opts: options, ) -&gt; emailparts fails pub fn is_valid_bytes(input: [u8]) -&gt; bool pub fn is_valid_bytes_with_options(input: [u8], opts: options) -&gt; bool pub fn is_valid_local_part_bytes(input: [u8]) -&gt; bool pub fn is_valid_local_part_bytes_with_options(input: [u8], opts: options) -&gt; bool pub fn is_valid_domain_bytes(input: [u8]) -&gt; bool pub fn is_valid_domain_bytes_with_options(input: [u8], opts: options) -&gt; bool pub fn is_valid(s: str) -&gt; bool pub fn is_valid_with_options(s: str, opts: options) -&gt; bool pub fn is_valid_local_part(part: str) -&gt; bool pub fn is_valid_domain(part: str) -&gt; bool pub fn uri_encoded_len(raw: [u8]) -&gt; u64 pub fn format_uri_bytes_into(raw: [u8], mut dst: [u8]) -&gt; u64 fails "><summary><span class="mod-file">parser.blood</span><span class="mod-meta mod-hide-sm">858 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">15 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse_bytes_with_options(input: [<span class="tok-type">u8</span>], opts: Options) -&gt; EmailParts <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse_bytes(input: [<span class="tok-type">u8</span>]) -&gt; EmailParts <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse_bytes_range_with_options( input: [<span class="tok-type">u8</span>], start: <span class="tok-type">u64</span>, end: <span class="tok-type">u64</span>, opts: Options, ) -&gt; EmailParts <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_bytes(input: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_bytes_with_options(input: [<span class="tok-type">u8</span>], opts: Options) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_local_part_bytes(input: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_local_part_bytes_with_options(input: [<span class="tok-type">u8</span>], opts: Options) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_domain_bytes(input: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_domain_bytes_with_options(input: [<span class="tok-type">u8</span>], opts: Options) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid(s: <span class="tok-type">str</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_with_options(s: <span class="tok-type">str</span>, opts: Options) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_local_part(part: <span class="tok-type">str</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_domain(part: <span class="tok-type">str</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> uri_encoded_len(raw: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format_uri_bytes_into(raw: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> dst: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/email-address/blob/main/parser.blood" rel="noopener">View parser.blood on GitHub</a></p></div></details><details class="module-row" data-search="types.blood  pub const local_part_max_length pub const domain_max_length pub const sub_domain_max_length pub enum emailerror pub struct formaterror pub struct options pub struct emailparts"><summary><span class="mod-file">types.blood</span><span class="mod-meta mod-hide-sm">396 LOC</span><span class="mod-meta mod-hide-sm">7 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LOCAL_PART_MAX_LENGTH</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> DOMAIN_MAX_LENGTH</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> SUB_DOMAIN_MAX_LENGTH</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> EmailError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> FormatError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> Options</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> EmailParts</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/email-address/blob/main/types.blood" rel="noopener">View types.blood on GitHub</a></p></div></details><details class="module-row" data-search="budget_property_tests.blood test suite"><summary><span class="mod-file">budget_property_tests.blood</span><span class="mod-meta mod-hide-sm">404 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/email-address/blob/main/budget_property_tests.blood" rel="noopener">View budget_property_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="email_address_tests.blood test suite"><summary><span class="mod-file">email_address_tests.blood</span><span class="mod-meta mod-hide-sm">769 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">2 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/email-address/blob/main/email_address_tests.blood" rel="noopener">View email_address_tests.blood on GitHub</a></p></div></details>
+      </div>
+    </section>
+
+      
+        <section class="section" id="changelog">
+          <h2>Changelog</h2>
+          <div class="prose"><p>All notable changes to <code>email_address</code> (<code>Blood-Libs/email-address</code>) are documented here.</p>
+<h2 id="chg-010---2026-12-31">[0.1.0] - 2026-12-31<a class="heading-anchor" href="#chg-010---2026-12-31" aria-label="Link to section">#</a></h2>
+<h3 id="chg-added">Added<a class="heading-anchor" href="#chg-added" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Core Types &amp; Options (<code>types.blood</code>):</strong> <code>LOCAL_PART_MAX_LENGTH</code> (64), <code>DOMAIN_MAX_LENGTH</code> (254), <code>SUB_DOMAIN_MAX_LENGTH</code> (63), all 17 <code>EmailError</code> variants with <code>.code()</code> (<code>0..=16</code>) and <code>.to_str()</code> messages matching <code>email_address 0.3.1</code>, <code>FormatError</code>, <code>Options</code> with identical defaults and fluent builders, and zero-alloc <code>EmailParts</code> (<code>@derive(Copy, Eq, Hash, Show)</code>) slice offset representation.</li><li><strong>256-Byte LUT Classifiers &amp; Strict IP Literal Validators (<code>lut.blood</code>, <code>ip.blood</code>):</strong> <code>ATEXT_LUT</code>, <code>QTEXT_LUT</code>, <code>LDH_LUT</code>, <code>DTEXT_LUT</code>, hex/URI tables, and strict zero-alloc RFC 4291 IPv4/IPv6/<code>IPv6:</code> domain-literal validators matching Rust <code>core::net</code>.</li><li><strong>Zero-Alloc Byte Parser &amp; URI Formatter (<code>parser.blood</code>):</strong> single-pass ASCII <code>dot-atom@ldh-domain</code> fast path plus exact general path (<code>parse_bytes</code>, <code>parse_bytes_with_options</code>, <code>parse_bytes_range_with_options</code>, <code>is_valid_bytes*</code>, <code>is_valid_local_part_bytes*</code>, <code>is_valid_domain_bytes*</code>, <code>format_uri_bytes_into</code>, <code>uri_encoded_len</code>), all proven under <code>@budget(max_heap_allocs: 0)</code>.</li><li><strong>Owned <code>EmailAddress</code> (<code>email.blood</code>):</strong> <code>parse</code>, <code>parse_with_options</code>, <code>new_unchecked</code>, <code>local_part</code>, <code>domain</code>, <code>display_part</code>, <code>display_name</code>, <code>email</code>, <code>as_str</code>, <code>parts</code>, <code>to_uri</code>, <code>format_uri_into</code>, <code>to_display</code>, <code>to_display_string</code>, and zero-alloc RFC 5321 §2.4 <code>Eq</code>, <code>Ord</code>, <code>Hash</code>, and <code>Show</code>.</li><li><strong>Verification Suite:</strong> 74 VM BIR tests across <code>email_address_tests.blood</code> and <code>budget_property_tests.blood</code> covering 100% of <code>email_address 0.3.1</code>&#x27;s <code>core_tests.rs</code> and <code>validator_tests.rs</code>, 5 <code>@budget(max_heap_allocs: 0)</code> proofs, 4 <code>std.Tape</code> property tests, and 2 zero-trap fuzz suites.</li></ul></div>
+        </section>
+
+      <section class="section" id="related">
+        <h2>Related Packages</h2>
+        <p class="section-lead">Category: Web, HTTP &amp; Email. Topics: blood, blood-lang, email, parser, rfc5322, validation, wasm32, zero-alloc, zero-unsafe.</p>
+        <div class="related-grid"><a class="pkg-card" href="../mail-parser/"><div class="pkg-card-top"><span class="pkg-name">mail-parser</span><span class="pkg-ver">v0.2.4</span></div><p class="pkg-desc">Fault-tolerant RFC 5322 / MIME / Multipart email parser</p></a><a class="pkg-card" href="../imap-smtp-wire/"><div class="pkg-card-top"><span class="pkg-name">imap-smtp-wire</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Sans-I/O RFC 3501/9051 IMAP4rev1/rev2 command &amp; response wire codec (FETCH, ENVELOPE, BODYSTRUCTURE, literals, SequenceSet) and RFC 5321/3463 SMTP codec</p></a><a class="pkg-card" href="../oxc-parser/"><div class="pkg-card-top"><span class="pkg-name">oxc-parser</span><span class="pkg-ver">v0.2.1</span></div><p class="pkg-desc">JS (ES2024), TypeScript, and JSX/TSX lexer, arena AST parser, ESTree JSON &amp; printer</p></a><a class="pkg-card" href="../kdl/"><div class="pkg-card-top"><span class="pkg-name">kdl</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">KDL v2.0.0 &amp; v1.0.0 format-preserving parser, Int128 AST, serializer, autoformatter, and KQL query engine</p></a><a class="pkg-card" href="../promql/"><div class="pkg-card-top"><span class="pkg-name">promql</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Prometheus PromQL 2.x/3.x parser, typed AST, 92-function validator, prettifier, and in-memory instant evaluator</p></a><a class="pkg-card" href="../ron/"><div class="pkg-card-top"><span class="pkg-name">ron</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Rusty Object Notation (RON) parser, 128-bit AST, extensions, compact/pretty serializer, and JSON bridge</p></a></div>
+        <nav class="pager" aria-label="Adjacent packages"><a href="../heck-case/"><span class="pager-dir">Previous package</span><span class="pager-name">heck-case</span></a><a class="next" href="../data-url/"><span class="pager-dir">Next package</span><span class="pager-name">data-url</span></a></nav>
+      </section>
+    </div>
+    
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Blood-Libs</strong>: pure Blood (<span class="mono">caps: []</span>, 0 unsafe, freestanding <span class="mono">wasm32-unknown-unknown</span>) libraries.
+        <br>Updated 2027-01-01. Package license: MIT.
+      </div>
+      <div class="footer-links">
+        <a href="../">Catalog</a>
+        <a href="../benchmarks/" >Benchmarks</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/Blood-Libs" rel="noopener">GitHub Org</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>

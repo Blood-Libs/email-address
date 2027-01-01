@@ -1,0 +1,26 @@
+# email-address (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep RFC 5321/5322/6531 EmailAddress validator & parser: 4x 256B LUTs, single-pass dot-atom fast path, IPv4/IPv6 domain literals, @budget(max_heap_allocs: 0) & 100% email_address 0.3.1 parity
+
+- Version: v0.1.0
+- Package name: email_address
+- Install: `blood pkg add github:Blood-Libs/email-address@v0.1.0 --name email_address`
+- License: MIT
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Web, HTTP & Email
+- Repository: https://github.com/Blood-Libs/email-address
+- Docs: https://blood-libs.github.io/email-address/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 0.779 ms vs Rust 2.418 ms (3.10x Rust/Blood)
+- WASM32: Blood 0.956 ms vs Rust 3.794 ms
+- Native ELF: Blood 155.7 KiB vs Rust 310.9 KiB (-50%)
+- Peak RSS: Blood 1884 KiB vs Rust 2184 KiB (-14%)
+
+## Modules (5 source files, 3066 LOC, 15 pub fn)
+- `email.blood` (278 LOC, 0 pub fn, 1 pub types)
+- `ip.blood` (162 LOC, 0 pub fn, 0 pub types)
+- `lut.blood` (199 LOC, 0 pub fn, 4 pub types)
+- `parser.blood` (858 LOC, 15 pub fn, 0 pub types)
+- `types.blood` (396 LOC, 0 pub fn, 7 pub types)
